@@ -48,6 +48,16 @@ public class PerfAssessmentRaterScoreServiceImpl
     }
 
     @Override
+    public void deleteByRaterIds(List<String> raterIds) {
+        if (CollectionUtil.isEmpty(raterIds)) {
+            return;
+        }
+        QueryWrapper<PerfAssessmentRaterScore> wrapper = new QueryWrapper<>();
+        wrapper.in(MybatisPlusUtil.toColumns(PerfAssessmentRaterScore::getRaterId), raterIds);
+        remove(wrapper);
+    }
+
+    @Override
     public void saveScores(String assessmentId, String raterId, List<PerfAssessmentRaterScore> scoreList) {
         deleteByRaterId(raterId);
         if (CollectionUtil.isEmpty(scoreList)) {

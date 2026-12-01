@@ -15,5 +15,7 @@ public interface PerfAssessmentRaterScoreService extends SkyeyeBusinessService<P
 
     void deleteByRaterId(String raterId);
 
+    void deleteByRaterIds(List<String> raterIds);
+
     void saveScores(String assessmentId, String raterId, List<PerfAssessmentRaterScore> scoreList);
 }

@@ -17,10 +17,11 @@ import com.skyeye.performance.assessment.entity.PerfAssessment;
 import com.skyeye.performance.assessment.entity.PerfAssessmentDetail;
 import com.skyeye.performance.assessment.entity.PerfAssessmentRater;
 import com.skyeye.performance.assessment.entity.PerfAssessmentRaterScore;
+import com.skyeye.performance.assessment.service.PerfAssessmentDetailService;
 import com.skyeye.performance.assessment.service.PerfAssessmentRaterScoreService;
 import com.skyeye.performance.assessment.service.PerfAssessmentRaterService;
 import com.skyeye.performance.assessment.service.PerfAssessmentService;
-import com.skyeye.performance.classenum.PerfRaterRole;
+import com.skyeye.performance.classenum.PerfDefaultRaterType;
 import com.skyeye.performance.classenum.PerfSchemeType;
 import com.skyeye.performance.scheme.entity.PerfScheme;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +46,9 @@ public class PerfAssessmentRaterServiceImpl
     private PerfAssessmentRaterScoreService perfAssessmentRaterScoreService;
 
     @Autowired
+    private PerfAssessmentDetailService perfAssessmentDetailService;
+
+    @Autowired
     @Lazy
     private PerfAssessmentService perfAssessmentService;
 
@@ -56,14 +60,15 @@ public class PerfAssessmentRaterServiceImpl
         if (CollectionUtil.isEmpty(list)) {
             return list;
         }
-        List<String> staffIds = list.stream().map(PerfAssessmentRater::getRaterStaffId).distinct().collect(Collectors.toList());
-        Map<String, Map<String, Object>> staffMap = iAuthUserService.queryUserMationListByStaffIds(staffIds);
+        List<String> userIds = list.stream().map(PerfAssessmentRater::getRaterUserId)
+            .filter(StrUtil::isNotEmpty).distinct().collect(Collectors.toList());
+        Map<String, Map<String, Object>> userMap = CollectionUtil.isEmpty(userIds)
+            ? new HashMap<>() : iAuthUserService.queryUserNameList(userIds);
         List<PerfAssessmentRaterScore> allScores = perfAssessmentRaterScoreService.queryByAssessmentId(assessmentId);
         Map<String, List<PerfAssessmentRaterScore>> scoreMap = allScores.stream()
             .collect(Collectors.groupingBy(PerfAssessmentRaterScore::getRaterId));
         for (PerfAssessmentRater rater : list) {
-            rater.setRaterStaffMation(staffMap.get(rater.getRaterStaffId()));
-            rater.setRaterRoleMation(PerfRaterRole.getMation(rater.getRaterRole()));
+            rater.setRaterUserMation(userMap.get(rater.getRaterUserId()));
             rater.setScoreList(scoreMap.getOrDefault(rater.getId(), new ArrayList<>()));
         }
         return list;
@@ -90,7 +95,7 @@ public class PerfAssessmentRaterServiceImpl
         }
         List<JSONObject> roles = JsonConfigUtil.parseObjList(scheme.getRaterRule());
         if (CollectionUtil.isEmpty(roles)) {
-            roles = defaultRaterRule();
+            return;
         }
         Map<String, Object> staff = staffInfo;
         if (staff == null) {
@@ -100,27 +105,21 @@ public class PerfAssessmentRaterServiceImpl
         }
         String userId = StrUtil.EMPTY;
         for (JSONObject roleCfg : roles) {
-            String role = roleCfg.getStr("role", PerfRaterRole.SELF.getKey());
+            String role = roleCfg.getStr("role");
             BigDecimal weight = roleCfg.getBigDecimal("weight", BigDecimal.ZERO);
-            String raterStaffId = null;
-            if (PerfRaterRole.SELF.getKey().equals(role)) {
-                raterStaffId = assessment.getObjectId();
-            } else if (PerfRaterRole.SUPERIOR.getKey().equals(role)) {
-                Object leader = staff.get("leaderStaffId");
-                if (leader != null && StrUtil.isNotEmpty(leader.toString())) {
-                    raterStaffId = leader.toString();
-                }
-            }
-            if (StrUtil.isEmpty(raterStaffId)) {
+            if (StrUtil.isEmpty(role) || "1".equals(roleCfg.getStr("selectable"))) {
                 continue;
             }
-            PerfAssessmentRater rater = new PerfAssessmentRater();
-            rater.setAssessmentId(assessment.getId());
-            rater.setRaterStaffId(raterStaffId);
-            rater.setRaterRole(role);
-            rater.setWeight(weight);
-            rater.setState("draft");
-            createEntity(rater, userId);
+            List<String> raterUserIds = resolveDefaultUserIds(roleCfg, assessment, staff);
+            for (String raterUserId : raterUserIds) {
+                PerfAssessmentRater rater = new PerfAssessmentRater();
+                rater.setAssessmentId(assessment.getId());
+                rater.setRaterUserId(raterUserId);
+                rater.setRaterRole(role);
+                rater.setWeight(weight);
+                rater.setState("draft");
+                createEntity(rater, userId);
+            }
         }
     }
 
@@ -130,21 +129,6 @@ public class PerfAssessmentRaterServiceImpl
         List<PerfAssessmentRater> list = queryByAssessmentId(assessmentId);
         outputObject.setBeans(list);
         outputObject.settotal(list.size());
-    }
-
-    @Override
-    public void saveRater(InputObject inputObject, OutputObject outputObject) {
-        PerfAssessmentRater rater = inputObject.getParams(PerfAssessmentRater.class);
-        if (StrUtil.isEmpty(rater.getState())) {
-            rater.setState("draft");
-        }
-        String userId = inputObject.getLogParams().get("id").toString();
-        if (StrUtil.isEmpty(rater.getId())) {
-            createEntity(rater, userId);
-        } else {
-            updateEntity(rater, userId);
-        }
-        outputObject.setBean(selectById(rater.getId()));
     }
 
     @Override
@@ -174,37 +158,145 @@ public class PerfAssessmentRaterServiceImpl
     }
 
     @Override
+    public void saveRaters(String userId, PerfAssessment assessment) {
+        if (assessment == null || assessment.getRaterList() == null) {
+            return;
+        }
+        List<PerfAssessmentRater> submitList = assessment.getRaterList();
+        java.util.Set<String> keepIds = submitList.stream()
+            .map(PerfAssessmentRater::getId)
+            .filter(StrUtil::isNotEmpty)
+            .collect(Collectors.toSet());
+        QueryWrapper<PerfAssessmentRater> oldWrapper = new QueryWrapper<>();
+        oldWrapper.eq(MybatisPlusUtil.toColumns(PerfAssessmentRater::getAssessmentId), assessment.getId());
+        List<PerfAssessmentRater> oldList = list(oldWrapper);
+        List<String> removeIds = oldList.stream()
+            .map(PerfAssessmentRater::getId)
+            .filter(id -> StrUtil.isNotEmpty(id) && !keepIds.contains(id))
+            .collect(Collectors.toList());
+        if (CollectionUtil.isNotEmpty(removeIds)) {
+            perfAssessmentRaterScoreService.deleteByRaterIds(removeIds);
+            deleteById(removeIds);
+        }
+
+        List<PerfAssessmentRater> newItems = submitList.stream()
+            .filter(item -> StrUtil.isEmpty(item.getId()))
+            .collect(Collectors.toList());
+        if (CollectionUtil.isEmpty(newItems)) {
+            return;
+        }
+        PerfAssessment dbAssessment = perfAssessmentService.selectById(assessment.getId());
+        if (dbAssessment == null || dbAssessment.getSchemeMation() == null) {
+            throw new CustomException("考核方案不存在");
+        }
+        List<JSONObject> roles = JsonConfigUtil.parseObjList(dbAssessment.getSchemeMation().getRaterRule());
+        java.util.Set<String> existKeys = oldList.stream()
+            .filter(item -> !removeIds.contains(item.getId()))
+            .map(item -> item.getRaterRole() + "#" + item.getRaterUserId())
+            .collect(Collectors.toSet());
+        List<PerfAssessmentRater> createList = new ArrayList<>();
+        for (PerfAssessmentRater item : newItems) {
+            JSONObject roleCfg = roles.stream()
+                .filter(role -> StrUtil.equals(item.getRaterRole(), role.getStr("role")))
+                .findFirst().orElse(null);
+            if (roleCfg == null) {
+                throw new CustomException("评价角色不存在");
+            }
+            if (!"1".equals(roleCfg.getStr("selectable"))) {
+                throw new CustomException("角色「" + item.getRaterRole() + "」不能在考核单中选择");
+            }
+            List<String> allowedUserIds = resolveDefaultUserIds(roleCfg, dbAssessment, dbAssessment.getObjectMation());
+            if (CollectionUtil.isEmpty(allowedUserIds)) {
+                throw new CustomException("角色「" + item.getRaterRole() + "」默认评价人没有登录账号");
+            }
+            List<String> raterUserIds;
+            if (PerfDefaultRaterType.USER.getKey().equals(roleCfg.getStr("defaultType"))) {
+                if (StrUtil.isEmpty(item.getRaterUserId()) || !allowedUserIds.contains(item.getRaterUserId())) {
+                    throw new CustomException("请从指定用户中选择评价人");
+                }
+                raterUserIds = java.util.Collections.singletonList(item.getRaterUserId());
+            } else if (StrUtil.isNotEmpty(item.getRaterUserId())) {
+                if (!allowedUserIds.contains(item.getRaterUserId())) {
+                    throw new CustomException("评价人不在默认评价人范围内");
+                }
+                raterUserIds = java.util.Collections.singletonList(item.getRaterUserId());
+            } else {
+                raterUserIds = allowedUserIds;
+            }
+            BigDecimal weight = roleCfg.getBigDecimal("weight", BigDecimal.ZERO);
+            for (String raterUserId : raterUserIds) {
+                String key = item.getRaterRole() + "#" + raterUserId;
+                if (existKeys.contains(key)) {
+                    continue;
+                }
+                existKeys.add(key);
+                PerfAssessmentRater one = new PerfAssessmentRater();
+                one.setAssessmentId(assessment.getId());
+                one.setRaterRole(item.getRaterRole());
+                one.setRaterUserId(raterUserId);
+                one.setWeight(weight);
+                one.setState(StrUtil.blankToDefault(item.getState(), "draft"));
+                createList.add(one);
+            }
+        }
+        if (CollectionUtil.isNotEmpty(createList)) {
+            createEntity(createList, userId);
+        }
+    }
+
+    @Override
     public void aggregateRaterScores(InputObject inputObject, OutputObject outputObject) {
         String assessmentId = inputObject.getParams().get("id").toString();
-        String userId = inputObject.getLogParams().get("id").toString();
-        PerfAssessment assessment = perfAssessmentService.selectById(assessmentId);
-        if (assessment == null) {
-            throw new CustomException("考核单不存在");
-        }
-        List<PerfAssessmentRater> raters = queryByAssessmentId(assessmentId);
+        List<PerfAssessmentRater> raters = listRatersWithScores(assessmentId);
         if (CollectionUtil.isEmpty(raters)) {
             throw new CustomException("请先配置评价人");
         }
-        List<PerfAssessmentDetail> details = assessment.getAssessmentDetailList();
+        List<PerfAssessmentDetail> details = perfAssessmentDetailService.queryByAssessmentId(assessmentId);
         if (CollectionUtil.isEmpty(details)) {
             throw new CustomException("考核明细为空");
+        }
+        // raterId -> (schemeItemId/itemName -> score)
+        Map<String, Map<String, BigDecimal>> scoreByRater = new HashMap<>();
+        for (PerfAssessmentRater rater : raters) {
+            if (CollectionUtil.isEmpty(rater.getScoreList())) {
+                continue;
+            }
+            Map<String, BigDecimal> scoreMap = new HashMap<>();
+            for (PerfAssessmentRaterScore score : rater.getScoreList()) {
+                if (score.getScore() == null) {
+                    continue;
+                }
+                if (StrUtil.isNotEmpty(score.getSchemeItemId())) {
+                    scoreMap.put(score.getSchemeItemId(), score.getScore());
+                }
+                if (StrUtil.isNotEmpty(score.getItemName())) {
+                    scoreMap.put(score.getItemName(), score.getScore());
+                }
+            }
+            scoreByRater.put(rater.getId(), scoreMap);
         }
         for (PerfAssessmentDetail detail : details) {
             BigDecimal weightedSum = BigDecimal.ZERO;
             BigDecimal weightSum = BigDecimal.ZERO;
             for (PerfAssessmentRater rater : raters) {
-                if (CollectionUtil.isEmpty(rater.getScoreList()) || rater.getWeight() == null
-                    || rater.getWeight().compareTo(BigDecimal.ZERO) <= 0) {
+                if (rater.getWeight() == null || rater.getWeight().compareTo(BigDecimal.ZERO) <= 0) {
                     continue;
                 }
-                PerfAssessmentRaterScore hit = rater.getScoreList().stream()
-                    .filter(s -> StrUtil.equals(s.getSchemeItemId(), detail.getSchemeItemId())
-                        || StrUtil.equals(s.getItemName(), detail.getName()))
-                    .findFirst().orElse(null);
-                if (hit == null || hit.getScore() == null) {
+                Map<String, BigDecimal> scoreMap = scoreByRater.get(rater.getId());
+                if (scoreMap == null || scoreMap.isEmpty()) {
                     continue;
                 }
-                weightedSum = weightedSum.add(hit.getScore().multiply(rater.getWeight()));
+                BigDecimal score = null;
+                if (StrUtil.isNotEmpty(detail.getSchemeItemId())) {
+                    score = scoreMap.get(detail.getSchemeItemId());
+                }
+                if (score == null && StrUtil.isNotEmpty(detail.getName())) {
+                    score = scoreMap.get(detail.getName());
+                }
+                if (score == null) {
+                    continue;
+                }
+                weightedSum = weightedSum.add(score.multiply(rater.getWeight()));
                 weightSum = weightSum.add(rater.getWeight());
             }
             if (weightSum.compareTo(BigDecimal.ZERO) > 0) {
@@ -212,17 +304,68 @@ public class PerfAssessmentRaterServiceImpl
                 detail.setRemark(StrUtil.blankToDefault(detail.getRemark(), "360加权汇总"));
             }
         }
-        assessment.setAssessmentDetailList(details);
-        perfAssessmentService.updateEntity(assessment, userId);
-        outputObject.setBean(perfAssessmentService.selectById(assessmentId));
-        outputObject.setreturnMessage("success");
+        perfAssessmentService.saveAfter360Aggregate(assessmentId, details);
     }
 
-    public static List<JSONObject> defaultRaterRule() {
-        List<JSONObject> list = new ArrayList<>();
-        list.add(JSONUtil.createObj().set("role", PerfRaterRole.SELF.getKey()).set("weight", 20));
-        list.add(JSONUtil.createObj().set("role", PerfRaterRole.SUPERIOR.getKey()).set("weight", 50));
-        list.add(JSONUtil.createObj().set("role", PerfRaterRole.PEER.getKey()).set("weight", 30));
+    private List<PerfAssessmentRater> listRatersWithScores(String assessmentId) {
+        QueryWrapper<PerfAssessmentRater> wrapper = new QueryWrapper<>();
+        wrapper.eq(MybatisPlusUtil.toColumns(PerfAssessmentRater::getAssessmentId), assessmentId);
+        List<PerfAssessmentRater> list = list(wrapper);
+        if (CollectionUtil.isEmpty(list)) {
+            return list;
+        }
+        List<PerfAssessmentRaterScore> allScores = perfAssessmentRaterScoreService.queryByAssessmentId(assessmentId);
+        Map<String, List<PerfAssessmentRaterScore>> scoreMap = allScores.stream()
+            .collect(Collectors.groupingBy(PerfAssessmentRaterScore::getRaterId));
+        for (PerfAssessmentRater rater : list) {
+            rater.setScoreList(scoreMap.getOrDefault(rater.getId(), new ArrayList<>()));
+        }
         return list;
+    }
+
+    /**
+     * 按方案上的「默认评价人」解析出要写入评价人表的用户 id。员工档案没有上级用户 id，直属上级只存 leaderStaffId，所以要再查一次账号。
+     * <p>
+     * 例：被考核人张三 staffId=S1、userId=U1，直属上级李四 staffId=S2、userId=U2。
+     * 默认评价人是「被考核人」时返回 U1；是「直接上级」时用 S2 查出李四，返回 U2。
+     * 李四没有登录账号（userId 为空）时返回 null，这条评价人不生成。
+     * 「指定用户」按 defaultUserId 里的用户 id 列表，每人生成一条评价人。
+     * </p>
+     */
+    private List<String> resolveDefaultUserIds(JSONObject roleCfg, PerfAssessment assessment, Map<String, Object> staff) {
+        String defaultType = roleCfg.getStr("defaultType");
+        if (PerfDefaultRaterType.ASSESSED.getKey().equals(defaultType)) {
+            String userId = userIdOfStaff(staff);
+            return StrUtil.isEmpty(userId) ? new ArrayList<>() : java.util.Collections.singletonList(userId);
+        }
+        if (PerfDefaultRaterType.LEADER.getKey().equals(defaultType)) {
+            Object leader = staff == null ? null : staff.get("leaderStaffId");
+            if (leader == null || StrUtil.isEmpty(leader.toString())) {
+                return new ArrayList<>();
+            }
+            Map<String, Map<String, Object>> leaderMap =
+                iAuthUserService.queryUserMationListByStaffIds(java.util.Arrays.asList(leader.toString()));
+            String userId = userIdOfStaff(leaderMap.get(leader.toString()));
+            return StrUtil.isEmpty(userId) ? new ArrayList<>() : java.util.Collections.singletonList(userId);
+        }
+        if (PerfDefaultRaterType.USER.getKey().equals(defaultType)) {
+            return parseUserIds(roleCfg.getStr("defaultUserId"));
+        }
+        return new ArrayList<>();
+    }
+
+    private List<String> parseUserIds(String raw) {
+        if (StrUtil.isEmpty(raw) || !raw.trim().startsWith("[")) {
+            return new ArrayList<>();
+        }
+        return JSONUtil.toList(raw, String.class).stream().filter(StrUtil::isNotEmpty).collect(Collectors.toList());
+    }
+
+    private String userIdOfStaff(Map<String, Object> staff) {
+        if (staff == null || staff.get("userId") == null) {
+            return null;
+        }
+        String userId = staff.get("userId").toString();
+        return StrUtil.isEmpty(userId) ? null : userId;
     }
 }

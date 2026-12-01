@@ -6,7 +6,6 @@ import com.skyeye.annotation.api.ApiImplicitParams;
 import com.skyeye.annotation.api.ApiOperation;
 import com.skyeye.common.object.InputObject;
 import com.skyeye.common.object.OutputObject;
-import com.skyeye.performance.assessment.entity.PerfAssessmentRater;
 import com.skyeye.performance.assessment.service.PerfAssessmentRaterService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,23 +24,6 @@ public class PerfAssessmentRaterController {
     @RequestMapping("/post/PerfAssessmentRaterController/queryRaters")
     public void queryRaters(InputObject inputObject, OutputObject outputObject) {
         perfAssessmentRaterService.queryRaters(inputObject, outputObject);
-    }
-
-    @ApiOperation(id = "writePerfAssessmentRater", value = "新增/编辑评价人", method = "POST", allUse = "2")
-    @ApiImplicitParams(classBean = PerfAssessmentRater.class)
-    @RequestMapping("/post/PerfAssessmentRaterController/writeRater")
-    public void writeRater(InputObject inputObject, OutputObject outputObject) {
-        perfAssessmentRaterService.saveRater(inputObject, outputObject);
-    }
-
-    @ApiOperation(id = "deletePerfAssessmentRater", value = "删除评价人", method = "DELETE", allUse = "2")
-    @ApiImplicitParams({
-        @ApiImplicitParam(id = "id", name = "id", value = "评价人记录id", required = "required")})
-    @RequestMapping("/post/PerfAssessmentRaterController/deleteRater")
-    public void deleteRater(InputObject inputObject, OutputObject outputObject) {
-        String id = inputObject.getParams().get("id").toString();
-        perfAssessmentRaterService.deleteRaterById(id);
-        outputObject.setreturnMessage("success");
     }
 
     @ApiOperation(id = "savePerfAssessmentRaterScores", value = "保存评价人打分", method = "POST", allUse = "2")

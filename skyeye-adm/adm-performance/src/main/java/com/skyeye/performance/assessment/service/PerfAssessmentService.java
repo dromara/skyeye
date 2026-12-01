@@ -4,7 +4,10 @@ import com.skyeye.base.business.service.SkyeyeBusinessService;
 import com.skyeye.common.object.InputObject;
 import com.skyeye.common.object.OutputObject;
 import com.skyeye.performance.assessment.entity.PerfAssessment;
+import com.skyeye.performance.assessment.entity.PerfAssessmentDetail;
 import com.skyeye.performance.cycle.entity.PerfCycle;
+
+import java.util.List;
 
 public interface PerfAssessmentService extends SkyeyeBusinessService<PerfAssessment> {
 
@@ -17,4 +20,9 @@ public interface PerfAssessmentService extends SkyeyeBusinessService<PerfAssessm
     long countBySchemeId(String schemeId);
 
     void fillAutoScores(InputObject inputObject, OutputObject outputObject);
+
+    /**
+     * 360汇总后只更新明细得分与考核单总分/等级，不走完整 write 链路。
+     */
+    void saveAfter360Aggregate(String assessmentId, List<PerfAssessmentDetail> details);
 }

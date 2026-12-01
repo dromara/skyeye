@@ -7,7 +7,6 @@ import com.skyeye.annotation.api.ApiModel;
 import com.skyeye.annotation.api.ApiModelProperty;
 import com.skyeye.annotation.api.Property;
 import com.skyeye.common.entity.features.OperatorUserInfo;
-import com.skyeye.performance.classenum.PerfRaterRole;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -27,16 +26,16 @@ public class PerfAssessmentRater extends OperatorUserInfo {
     @ApiModelProperty(value = "考核单id", required = "required")
     private String assessmentId;
 
-    @TableField("rater_staff_id")
-    @ApiModelProperty(value = "评价人员工id", required = "required")
-    private String raterStaffId;
+    @TableField("rater_user_id")
+    @ApiModelProperty(value = "评价人用户id", required = "required")
+    private String raterUserId;
 
     @TableField(exist = false)
     @Property(value = "评价人信息")
-    private Map<String, Object> raterStaffMation;
+    private Map<String, Object> raterUserMation;
 
     @TableField("rater_role")
-    @ApiModelProperty(value = "评价角色", enumClass = PerfRaterRole.class, required = "required")
+    @ApiModelProperty(value = "评价角色", required = "required")
     private String raterRole;
 
     @TableField(exist = false)

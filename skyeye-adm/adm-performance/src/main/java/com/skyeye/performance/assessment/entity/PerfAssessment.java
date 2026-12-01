@@ -70,4 +70,8 @@ public class PerfAssessment extends SkyeyeFlowable {
     @TableField(exist = false)
     @ApiModelProperty(value = "考核明细", required = "json")
     private List<PerfAssessmentDetail> assessmentDetailList;
+
+    @TableField(exist = false)
+    @ApiModelProperty(value = "360评价人。传入时按该列表同步：有id的保留，无id的新增，未出现的删除", required = "json")
+    private List<PerfAssessmentRater> raterList;
 }

@@ -2,6 +2,7 @@ package com.skyeye.performance.scheme.service.impl;
 
 import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.google.common.base.Joiner;
 import com.skyeye.annotation.service.SkyeyeService;
@@ -16,6 +17,7 @@ import com.skyeye.exception.CustomException;
 import com.skyeye.organization.service.ICompanyService;
 import com.skyeye.organization.service.IDepmentService;
 import com.skyeye.performance.assessment.service.PerfAssessmentService;
+import com.skyeye.performance.classenum.PerfDefaultRaterType;
 import com.skyeye.performance.classenum.PerfCycleType;
 import com.skyeye.performance.classenum.PerfItemSourceType;
 import com.skyeye.performance.classenum.PerfSchemeType;
@@ -178,7 +180,37 @@ public class PerfSchemeServiceImpl extends SkyeyeBusinessServiceImpl<PerfSchemeD
                 item.setSourceTypeMation(PerfItemSourceType.getMation(item.getSourceType())));
         }
         setApplicable(scheme.getApplicableObjectsList());
+        scheme.setRaterRuleMation(buildRaterRuleMation(scheme.getRaterRule()));
         return scheme;
+    }
+
+    private String buildRaterRuleMation(String raterRule) {
+        List<cn.hutool.json.JSONObject> rules = JsonConfigUtil.parseObjList(raterRule);
+        if (CollectionUtil.isEmpty(rules)) {
+            return raterRule;
+        }
+        List<String> userIds = new java.util.ArrayList<>();
+        for (cn.hutool.json.JSONObject rule : rules) {
+            if (PerfDefaultRaterType.USER.getKey().equals(rule.getStr("defaultType"))) {
+                userIds.addAll(parseDefaultUserIds(rule.getStr("defaultUserId")));
+            }
+        }
+        Map<String, Map<String, Object>> userMap = CollectionUtil.isEmpty(userIds)
+            ? new java.util.HashMap<>() : iAuthUserService.queryUserNameList(userIds);
+        for (cn.hutool.json.JSONObject rule : rules) {
+            if (!PerfDefaultRaterType.USER.getKey().equals(rule.getStr("defaultType"))) {
+                continue;
+            }
+            List<Map<String, Object>> mation = new java.util.ArrayList<>();
+            for (String userId : parseDefaultUserIds(rule.getStr("defaultUserId"))) {
+                Map<String, Object> user = userMap.get(userId);
+                if (CollectionUtil.isNotEmpty(user)) {
+                    mation.add(user);
+                }
+            }
+            rule.set("defaultUserMation", mation);
+        }
+        return cn.hutool.json.JSONUtil.toJsonStr(rules);
     }
 
     private void setApplicable(List<PerfSchemeApplicableObjects> applicableObjectsList) {
@@ -246,8 +278,16 @@ public class PerfSchemeServiceImpl extends SkyeyeBusinessServiceImpl<PerfSchemeD
         }
         BigDecimal total = BigDecimal.ZERO;
         for (cn.hutool.json.JSONObject rule : rules) {
-            if (StrUtil.isEmpty(rule.getStr("role"))) {
+            String roleName = rule.getStr("role");
+            if (StrUtil.isEmpty(roleName)) {
                 throw new CustomException("评价人角色不能为空");
+            }
+            String defaultType = rule.getStr("defaultType");
+            if (StrUtil.isEmpty(defaultType) || PerfDefaultRaterType.getMation(defaultType).isEmpty()) {
+                throw new CustomException("角色「" + roleName + "」请选择默认评价人");
+            }
+            if (PerfDefaultRaterType.USER.getKey().equals(defaultType) && CollectionUtil.isEmpty(parseDefaultUserIds(rule.getStr("defaultUserId")))) {
+                throw new CustomException("角色「" + roleName + "」请选择指定用户");
             }
             BigDecimal weight = rule.getBigDecimal("weight", BigDecimal.ZERO);
             if (weight.compareTo(BigDecimal.ZERO) <= 0) {
@@ -258,6 +298,13 @@ public class PerfSchemeServiceImpl extends SkyeyeBusinessServiceImpl<PerfSchemeD
         if (total.compareTo(new BigDecimal("100")) != 0) {
             throw new CustomException("360评价人权重合计必须为100%");
         }
+    }
+
+    private List<String> parseDefaultUserIds(String raw) {
+        if (StrUtil.isEmpty(raw) || !raw.trim().startsWith("[")) {
+            return new java.util.ArrayList<>();
+        }
+        return JSONUtil.toList(raw, String.class);
     }
 
     @Override

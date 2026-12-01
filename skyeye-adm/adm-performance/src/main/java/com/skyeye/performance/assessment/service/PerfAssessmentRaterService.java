@@ -22,11 +22,14 @@ public interface PerfAssessmentRaterService extends SkyeyeBusinessService<PerfAs
 
     void queryRaters(InputObject inputObject, OutputObject outputObject);
 
-    void saveRater(InputObject inputObject, OutputObject outputObject);
-
     void saveRaterScores(InputObject inputObject, OutputObject outputObject);
 
     void aggregateRaterScores(InputObject inputObject, OutputObject outputObject);
 
     void deleteRaterById(String id);
+
+    /**
+     * 按考核单提交的评价人列表同步：有id的保留，无id的批量新增，未出现的批量删除。未传列表时不处理。
+     */
+    void saveRaters(String userId, PerfAssessment assessment);
 }

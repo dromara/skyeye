@@ -57,8 +57,12 @@ public class PerfScheme extends BaseGeneralInfo {
     private String objective;
 
     @TableField("rater_rule")
-    @ApiModelProperty(value = "360评价人权重JSON，例：[{\"role\":\"self\",\"weight\":20},{\"role\":\"superior\",\"weight\":50}]")
+    @ApiModelProperty(value = "360评价人规则JSON，例：[{\"role\":\"自评\",\"defaultType\":\"assessed\",\"defaultUserId\":\"\",\"selectable\":0,\"weight\":20}]")
     private String raterRule;
+
+    @TableField(exist = false)
+    @Property(value = "360评价人规则，含指定用户信息，仅查询回显")
+    private String raterRuleMation;
 
     @TableField("remark")
     @ApiModelProperty(value = "备注")

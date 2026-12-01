@@ -190,9 +190,6 @@ public class PerfAutoScoreHelper {
             iAuthUserService.queryUserMationListByStaffIds(java.util.Arrays.asList(staffId));
         Map<String, Object> staff = staffMap.getOrDefault(staffId, new HashMap<>());
         Object userIdObj = staff.get("userId");
-        if (userIdObj == null) {
-            userIdObj = staff.get("id");
-        }
         return userIdObj == null ? StrUtil.EMPTY : userIdObj.toString();
     }
 

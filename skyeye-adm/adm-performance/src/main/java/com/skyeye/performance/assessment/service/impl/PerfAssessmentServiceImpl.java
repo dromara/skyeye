@@ -155,6 +155,7 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
     @Override
     public void writePostpose(PerfAssessment entity, String userId) {
         perfAssessmentDetailService.saveAssessmentDetails(userId, entity);
+        perfAssessmentRaterService.saveRaters(userId, entity);
         super.writePostpose(entity, userId);
     }
 
@@ -168,7 +169,9 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
     @Override
     public PerfAssessment selectById(String id) {
         PerfAssessment assessment = super.selectById(id);
-        perfSchemeService.setDataMation(assessment, PerfAssessment::getSchemeId);
+        if (StrUtil.isNotEmpty(assessment.getSchemeId())) {
+            assessment.setSchemeMation(perfSchemeService.selectById(assessment.getSchemeId()));
+        }
         perfCycleService.setDataMation(assessment, PerfAssessment::getCycleId);
         Map<String, Map<String, Object>> staffMap =
             iAuthUserService.queryUserMationListByStaffIds(java.util.Arrays.asList(assessment.getObjectId()));
@@ -199,11 +202,7 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
             Map<String, Map<String, Object>> staffMap =
                 iAuthUserService.queryUserMationListByStaffIds(java.util.Arrays.asList(assessment.getObjectId()));
             Map<String, Object> staff = staffMap.getOrDefault(assessment.getObjectId(), new HashMap<>());
-            Object userIdObj = staff.get("userId");
-            if (userIdObj == null) {
-                userIdObj = staff.get("id");
-            }
-            String userId = userIdObj == null ? StrUtil.EMPTY : userIdObj.toString();
+            String userId = resolveStaffUserId(staff);
             if (StrUtil.isEmpty(userId)) {
                 return;
             }
@@ -306,10 +305,46 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
             return StrUtil.EMPTY;
         }
         Object userIdObj = staffInfo.get("userId");
-        if (userIdObj == null) {
-            userIdObj = staffInfo.get("id");
-        }
         return userIdObj == null ? StrUtil.EMPTY : userIdObj.toString();
+    }
+
+    @Override
+    public void saveAfter360Aggregate(String assessmentId, List<PerfAssessmentDetail> details) {
+        PerfAssessment assessment = getById(assessmentId);
+        if (assessment == null) {
+            throw new CustomException("考核单不存在");
+        }
+        if (!FlowableStateEnum.DRAFT.getKey().equals(assessment.getState())
+            && !FlowableStateEnum.REJECT.getKey().equals(assessment.getState())
+            && !FlowableStateEnum.REVOKE.getKey().equals(assessment.getState())) {
+            throw new CustomException("当前状态不允许汇总");
+        }
+        if (CollectionUtil.isEmpty(details)) {
+            throw new CustomException("考核明细为空");
+        }
+        BigDecimal total = BigDecimal.ZERO;
+        for (PerfAssessmentDetail detail : details) {
+            if (detail.getScore() != null && detail.getWeight() != null) {
+                BigDecimal weighted = NumberParseUtil.weightedByPercent(detail.getWeight(), detail.getScore(), 2);
+                detail.setWeightedScore(weighted);
+                total = total.add(weighted);
+            }
+        }
+        perfAssessmentDetailService.updateBatchById(details);
+        assessment.setTotalScore(total);
+        String gradeRule = null;
+        if (StrUtil.isNotEmpty(assessment.getSchemeId())) {
+            PerfScheme scheme = perfSchemeService.getById(assessment.getSchemeId());
+            if (scheme != null) {
+                gradeRule = scheme.getGradeRule();
+            }
+        }
+        String grade = ScoreBandUtil.matchGrade(gradeRule, total);
+        if (StrUtil.isNotEmpty(grade)) {
+            assessment.setGrade(grade);
+        }
+        updateById(assessment);
+        refreshCache(assessmentId);
     }
 
     @Override

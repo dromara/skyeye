@@ -9,15 +9,17 @@ import lombok.NoArgsConstructor;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * 360默认评价人：被考核人 / 直接上级 / 指定用户
+ */
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
-public enum PerfRaterRole implements SkyeyeEnumClass {
+public enum PerfDefaultRaterType implements SkyeyeEnumClass {
 
-    SELF("self", "自评", true, true),
-    SUPERIOR("superior", "上级", true, false),
-    PEER("peer", "同级", true, false),
-    SUBORDINATE("subordinate", "下级", true, false);
+    ASSESSED("assessed", "被考核人", true, false),
+    LEADER("leader", "直接上级", true, false),
+    USER("user", "指定用户", true, false);
 
     private String key;
     private String value;
@@ -25,7 +27,7 @@ public enum PerfRaterRole implements SkyeyeEnumClass {
     private Boolean isDefault;
 
     public static Map<String, Object> getMation(String type) {
-        for (PerfRaterRole bean : PerfRaterRole.values()) {
+        for (PerfDefaultRaterType bean : PerfDefaultRaterType.values()) {
             if (bean.getKey().equals(type)) {
                 Map<String, Object> result = new HashMap<>();
                 result.put("id", bean.getKey());
