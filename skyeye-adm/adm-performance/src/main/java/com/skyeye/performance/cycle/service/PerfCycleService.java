@@ -13,4 +13,9 @@ public interface PerfCycleService extends SkyeyeBusinessService<PerfCycle> {
     void generateAssessments(InputObject inputObject, OutputObject outputObject);
 
     void closeCycle(InputObject inputObject, OutputObject outputObject);
+
+    /**
+     * 查询全部进行中的考核周期
+     */
+    void queryProcessingCycleList(InputObject inputObject, OutputObject outputObject);
 }

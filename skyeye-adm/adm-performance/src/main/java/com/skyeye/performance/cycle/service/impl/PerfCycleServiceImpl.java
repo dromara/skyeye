@@ -122,4 +122,18 @@ public class PerfCycleServiceImpl extends SkyeyeBusinessServiceImpl<PerfCycleDao
         updateById(cycle);
         refreshCache(id);
     }
+
+    @Override
+    public void queryProcessingCycleList(InputObject inputObject, OutputObject outputObject) {
+        QueryWrapper<PerfCycle> wrapper = new QueryWrapper<>();
+        wrapper.eq(MybatisPlusUtil.toColumns(PerfCycle::getCycleState), PerfCycleState.PROCESSING.getKey());
+        wrapper.orderByDesc(MybatisPlusUtil.toColumns(PerfCycle::getStartTime));
+        List<PerfCycle> list = list(wrapper);
+        if (CollectionUtil.isNotEmpty(list)) {
+            perfSchemeService.setDataMation(list, PerfCycle::getSchemeId);
+            list.forEach(cycle -> cycle.setCycleStateMation(PerfCycleState.getMation(cycle.getCycleState())));
+        }
+        outputObject.setBeans(list);
+        outputObject.settotal(list == null ? 0 : list.size());
+    }
 }

@@ -188,7 +188,6 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
 
     @Override
     protected void approvalEndIsSuccess(PerfAssessment entity) {
-        super.approvalEndIsSuccess(entity);
         dispatchResultNotice(entity);
     }
 
@@ -221,7 +220,6 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
             body.setParams(params);
             body.setCreateUserId(CommonConstants.ADMIN_USER_ID);
             body.setObjectData(JSONUtil.toJsonStr(assessment));
-            body.setPcPath("/performance/assessment/list");
             iNoticeDispatchService.dispatch(body);
         } catch (Exception e) {
             // 通知失败不影响审批主流程

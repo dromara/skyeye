@@ -65,4 +65,10 @@ public class PerfCycleController {
     public void closeCycle(InputObject inputObject, OutputObject outputObject) {
         perfCycleService.closeCycle(inputObject, outputObject);
     }
+
+    @ApiOperation(id = "queryProcessingPerfCycleList", value = "查询全部进行中的考核周期", method = "POST", allUse = "2")
+    @RequestMapping("/post/PerfCycleController/queryProcessingCycleList")
+    public void queryProcessingCycleList(InputObject inputObject, OutputObject outputObject) {
+        perfCycleService.queryProcessingCycleList(inputObject, outputObject);
+    }
 }
