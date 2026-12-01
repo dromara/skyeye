@@ -22,6 +22,16 @@ public interface PerfAssessmentRaterService extends SkyeyeBusinessService<PerfAs
 
     void queryRaters(InputObject inputObject, OutputObject outputObject);
 
+    /**
+     * 待我评价：当前登录人作为评价人的考核单分页列表。
+     */
+    void queryMyPendingList(InputObject inputObject, OutputObject outputObject);
+
+    /**
+     * 待我评价详情：仅当当前登录人是该单评价人时返回考核单与本人评价记录。
+     */
+    void queryMyAssessmentForRate(InputObject inputObject, OutputObject outputObject);
+
     void saveRaterScores(InputObject inputObject, OutputObject outputObject);
 
     void aggregateRaterScores(InputObject inputObject, OutputObject outputObject);

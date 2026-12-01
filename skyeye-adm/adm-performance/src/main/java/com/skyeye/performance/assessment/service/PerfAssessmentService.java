@@ -22,6 +22,11 @@ public interface PerfAssessmentService extends SkyeyeBusinessService<PerfAssessm
     void fillAutoScores(InputObject inputObject, OutputObject outputObject);
 
     /**
+     * 我的考核：当前登录员工作为被考核人的考核单列表。
+     */
+    void queryMyAssessmentList(InputObject inputObject, OutputObject outputObject);
+
+    /**
      * 360汇总后只更新明细得分与考核单总分/等级，不走完整 write 链路。
      */
     void saveAfter360Aggregate(String assessmentId, List<PerfAssessmentDetail> details);

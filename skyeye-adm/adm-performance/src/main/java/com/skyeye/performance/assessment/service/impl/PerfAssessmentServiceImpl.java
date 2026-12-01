@@ -5,6 +5,8 @@ import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.github.pagehelper.Page;
+import com.github.pagehelper.PageHelper;
 import com.skyeye.annotation.service.SkyeyeService;
 import com.skyeye.base.business.service.impl.SkyeyeBusinessServiceImpl;
 import com.skyeye.common.constans.CommonConstants;
@@ -12,6 +14,7 @@ import com.skyeye.common.entity.search.CommonPageInfo;
 import com.skyeye.common.enumeration.EnableEnum;
 import com.skyeye.common.enumeration.FlowableStateEnum;
 import com.skyeye.common.enumeration.NoticeUserMessageTypeEnum;
+import com.skyeye.common.enumeration.WhetherEnum;
 import com.skyeye.common.object.InputObject;
 import com.skyeye.common.object.OutputObject;
 import com.skyeye.common.util.NumberParseUtil;
@@ -20,14 +23,14 @@ import com.skyeye.common.util.mybatisplus.MybatisPlusUtil;
 import com.skyeye.eve.rest.notice.NoticeDispatchBody;
 import com.skyeye.eve.service.INoticeDispatchService;
 import com.skyeye.exception.CustomException;
-import com.skyeye.performance.assessment.service.PerfAutoScoreHelper;
-import com.skyeye.performance.classenum.PerfCycleState;
 import com.skyeye.performance.assessment.dao.PerfAssessmentDao;
 import com.skyeye.performance.assessment.entity.PerfAssessment;
 import com.skyeye.performance.assessment.entity.PerfAssessmentDetail;
 import com.skyeye.performance.assessment.service.PerfAssessmentDetailService;
 import com.skyeye.performance.assessment.service.PerfAssessmentRaterService;
 import com.skyeye.performance.assessment.service.PerfAssessmentService;
+import com.skyeye.performance.assessment.service.PerfAutoScoreHelper;
+import com.skyeye.performance.classenum.PerfCycleState;
 import com.skyeye.performance.classenum.PerfItemSourceType;
 import com.skyeye.performance.cycle.entity.PerfCycle;
 import com.skyeye.performance.cycle.service.PerfCycleService;
@@ -40,11 +43,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -79,6 +78,9 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
         Map<String, Object> business = BeanUtil.beanToMap(entity);
         String oddNumber = iCodeRuleService.getNextCodeByClassName(getServiceClassName(), business);
         entity.setOddNumber(oddNumber);
+        if (entity.getIsAssessed() == null) {
+            entity.setIsAssessed(WhetherEnum.DISABLE_USING.getKey());
+        }
         calcScoreAndGrade(entity);
     }
 
@@ -176,11 +178,22 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
         Map<String, Map<String, Object>> staffMap =
             iAuthUserService.queryUserMationListByStaffIds(java.util.Arrays.asList(assessment.getObjectId()));
         assessment.setObjectMation(staffMap.get(assessment.getObjectId()));
+        assessment.setIsAssessedMation(buildWhetherMation(assessment.getIsAssessed()));
         if (CollectionUtil.isNotEmpty(assessment.getAssessmentDetailList())) {
             assessment.getAssessmentDetailList().forEach(detail ->
                 detail.setSourceTypeMation(PerfItemSourceType.getMation(detail.getSourceType())));
         }
         return assessment;
+    }
+
+    private Map<String, Object> buildWhetherMation(Integer key) {
+        Map<String, Object> result = new HashMap<>();
+        if (key == null) {
+            return result;
+        }
+        result.put("id", key);
+        result.put("name", WhetherEnum.getName(key));
+        return result;
     }
 
     @Override
@@ -191,7 +204,19 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
 
     @Override
     protected void approvalEndIsSuccess(PerfAssessment entity) {
+        markAssessed(entity.getId());
         dispatchResultNotice(entity);
+    }
+
+    private void markAssessed(String assessmentId) {
+        if (StrUtil.isEmpty(assessmentId)) {
+            return;
+        }
+        PerfAssessment update = new PerfAssessment();
+        update.setId(assessmentId);
+        update.setIsAssessed(WhetherEnum.ENABLE_USING.getKey());
+        updateById(update);
+        refreshCache(assessmentId);
     }
 
     private void dispatchResultNotice(PerfAssessment assessment) {
@@ -359,22 +384,77 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
             && !FlowableStateEnum.REVOKE.getKey().equals(assessment.getState())) {
             throw new CustomException("当前状态不允许自动取分");
         }
+        // 必须查库拿完整起止日，避免 cycleMation 缓存缺字段导致月份为空/不准
         PerfCycle cycle = perfCycleService.selectById(assessment.getCycleId());
         if (cycle == null) {
             throw new CustomException("考核周期不存在");
         }
-        PerfScheme scheme = perfSchemeService.selectById(assessment.getSchemeId());
+        if (StrUtil.hasBlank(cycle.getStartTime(), cycle.getEndTime())) {
+            throw new CustomException("考核周期未配置开始/结束日期，无法按来源取分");
+        }
+        PerfScheme scheme = assessment.getSchemeMation();
+        if (scheme == null) {
+            scheme = perfSchemeService.selectById(assessment.getSchemeId());
+        }
         BigDecimal fullScore = scheme == null ? new BigDecimal("100") : scheme.getFullScore();
-        int filled = perfAutoScoreHelper.fillAutoScores(assessment.getAssessmentDetailList(),
-            assessment.getObjectId(), cycle.getStartTime(), cycle.getEndTime(), fullScore);
+        String bindUserId = resolveStaffUserId(assessment.getObjectMation());
+        List<PerfAssessmentDetail> details = assessment.getAssessmentDetailList();
+        int filled = perfAutoScoreHelper.fillAutoScores(details,
+            assessment.getObjectId(), bindUserId, cycle.getStartTime(), cycle.getEndTime(), fullScore);
         if (filled <= 0) {
-            throw new CustomException("没有可自动取分的指标（请将来源设为考勤/问卷/计件）");
+            throw new CustomException("没有可自动取分的指标（请将来源设为考勤/问卷/计件，并确认周期日期有效）");
         }
         calcScoreAndGrade(assessment);
-        String userId = inputObject.getLogParams().get("id").toString();
-        updateEntity(assessment, userId);
+        // 与 360 汇总一样走轻量更新，保证明细得分落库
+        perfAssessmentDetailService.updateBatchById(details);
+        updateById(assessment);
+        refreshCache(id);
         outputObject.setBean(selectById(id));
-        outputObject.setreturnMessage("success");
+    }
+
+    @Override
+    public void queryMyAssessmentList(InputObject inputObject, OutputObject outputObject) {
+        Object staffIdObj = inputObject.getLogParams().get("staffId");
+        if (staffIdObj == null || StrUtil.isEmpty(staffIdObj.toString())
+            || "tmpUserStaffId".equals(staffIdObj.toString())) {
+            throw new CustomException("当前账号未绑定员工，无法查看我的考核");
+        }
+        String staffId = staffIdObj.toString();
+        CommonPageInfo pageInfo = inputObject.getParams(CommonPageInfo.class);
+        Page pages = PageHelper.startPage(pageInfo.getPage(), pageInfo.getLimit());
+        QueryWrapper<PerfAssessment> wrapper = new QueryWrapper<>();
+        // 强制只查当前员工作为被考核人的单，不走通用 queryPageList（避免 objectId 被团队权限等逻辑冲掉）
+        wrapper.eq(MybatisPlusUtil.toColumns(PerfAssessment::getObjectId), staffId);
+        if (StrUtil.isNotEmpty(pageInfo.getKeyword())) {
+            String keyword = pageInfo.getKeyword();
+            wrapper.and(w -> w.like(MybatisPlusUtil.toColumns(PerfAssessment::getName), keyword)
+                .or().like(MybatisPlusUtil.toColumns(PerfAssessment::getOddNumber), keyword));
+        }
+        wrapper.orderByDesc(MybatisPlusUtil.toColumns(PerfAssessment::getCreateTime));
+        List<PerfAssessment> list = list(wrapper);
+        if (CollectionUtil.isEmpty(list)) {
+            outputObject.setBeans(new ArrayList<>());
+            outputObject.settotal(pages.getTotal());
+            return;
+        }
+        List<String> cycleIds = list.stream().map(PerfAssessment::getCycleId)
+            .filter(StrUtil::isNotEmpty).distinct().collect(Collectors.toList());
+        Map<String, PerfCycle> cycleMap = CollectionUtil.isEmpty(cycleIds)
+            ? new HashMap<>()
+            : perfCycleService.selectByIds(cycleIds.toArray(new String[0])).stream()
+            .collect(Collectors.toMap(PerfCycle::getId, item -> item, (a, b) -> a));
+        Map<String, Map<String, Object>> staffMap =
+            iAuthUserService.queryUserMationListByStaffIds(java.util.Collections.singletonList(staffId));
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (PerfAssessment item : list) {
+            Map<String, Object> row = BeanUtil.beanToMap(item);
+            row.put("objectMation", staffMap.get(item.getObjectId()));
+            row.put("cycleMation", cycleMap.get(item.getCycleId()));
+            row.put("serviceClassName", getServiceClassName());
+            rows.add(row);
+        }
+        outputObject.setBeans(rows);
+        outputObject.settotal(pages.getTotal());
     }
 
     private void validateScores(PerfAssessment entity) {

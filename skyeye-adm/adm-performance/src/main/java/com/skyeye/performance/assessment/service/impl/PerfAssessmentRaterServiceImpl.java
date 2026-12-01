@@ -5,13 +5,23 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.github.pagehelper.Page;
+import com.github.pagehelper.PageHelper;
+import com.github.yulichang.toolkit.JoinWrappers;
+import com.github.yulichang.wrapper.MPJLambdaWrapper;
 import com.skyeye.annotation.service.SkyeyeService;
+import com.skyeye.annotation.tenant.IgnoreTenant;
 import com.skyeye.base.business.service.impl.SkyeyeBusinessServiceImpl;
+import com.skyeye.common.constans.CommonConstants;
+import com.skyeye.common.entity.search.CommonPageInfo;
+import com.skyeye.common.enumeration.FlowableStateEnum;
 import com.skyeye.common.object.InputObject;
 import com.skyeye.common.object.OutputObject;
+import com.skyeye.common.tenant.context.TenantContext;
 import com.skyeye.common.util.JsonConfigUtil;
 import com.skyeye.common.util.mybatisplus.MybatisPlusUtil;
 import com.skyeye.exception.CustomException;
+import com.skyeye.performance.assessment.dao.PerfAssessmentDao;
 import com.skyeye.performance.assessment.dao.PerfAssessmentRaterDao;
 import com.skyeye.performance.assessment.entity.PerfAssessment;
 import com.skyeye.performance.assessment.entity.PerfAssessmentDetail;
@@ -23,14 +33,18 @@ import com.skyeye.performance.assessment.service.PerfAssessmentRaterService;
 import com.skyeye.performance.assessment.service.PerfAssessmentService;
 import com.skyeye.performance.classenum.PerfDefaultRaterType;
 import com.skyeye.performance.classenum.PerfSchemeType;
+import com.skyeye.performance.cycle.entity.PerfCycle;
+import com.skyeye.performance.cycle.service.PerfCycleService;
 import com.skyeye.performance.scheme.entity.PerfScheme;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +65,16 @@ public class PerfAssessmentRaterServiceImpl
     @Autowired
     @Lazy
     private PerfAssessmentService perfAssessmentService;
+
+    @Autowired
+    private PerfAssessmentDao perfAssessmentDao;
+
+    @Autowired
+    @Lazy
+    private PerfCycleService perfCycleService;
+
+    @Value("${skyeye.tenant.enable:false}")
+    private Boolean tenantEnable;
 
     @Override
     public List<PerfAssessmentRater> queryByAssessmentId(String assessmentId) {
@@ -132,6 +156,77 @@ public class PerfAssessmentRaterServiceImpl
     }
 
     @Override
+    @IgnoreTenant
+    public void queryMyPendingList(InputObject inputObject, OutputObject outputObject) {
+        CommonPageInfo pageInfo = inputObject.getParams(CommonPageInfo.class);
+        String userId = inputObject.getLogParams().get("id").toString();
+        Page pages = PageHelper.startPage(pageInfo.getPage(), pageInfo.getLimit());
+        // a=考核单，r=评价人；联表后分页，避免先查评价人再 IN
+        MPJLambdaWrapper<PerfAssessment> wrapper = JoinWrappers.lambda("a", PerfAssessment.class)
+            .selectAll(PerfAssessment.class)
+            .selectAs(PerfAssessmentRater::getId, PerfAssessment::getMyRaterId)
+            .selectAs(PerfAssessmentRater::getRaterRole, PerfAssessment::getMyRaterRole)
+            .selectAs(PerfAssessmentRater::getState, PerfAssessment::getMyRaterState)
+            .selectAs(PerfAssessmentRater::getWeight, PerfAssessment::getMyRaterWeight)
+            // 防止联表后 r.id 覆盖考核单主键
+            .selectAs(PerfAssessment::getId, PerfAssessment::getId)
+            .innerJoin(PerfAssessmentRater.class, "r",
+                PerfAssessmentRater::getAssessmentId, PerfAssessment::getId)
+            .eq(PerfAssessmentRater::getRaterUserId, userId)
+            .orderByDesc(PerfAssessment::getCreateTime);
+        if (StrUtil.isNotEmpty(pageInfo.getState())) {
+            wrapper.eq(PerfAssessmentRater::getState, pageInfo.getState());
+        }
+        if (StrUtil.isNotEmpty(pageInfo.getKeyword())) {
+            String keyword = pageInfo.getKeyword();
+            wrapper.and(w -> w.like(PerfAssessment::getName, keyword)
+                .or().like(PerfAssessment::getOddNumber, keyword));
+        }
+        if (Boolean.TRUE.equals(tenantEnable)) {
+            String tenantId = TenantContext.getTenantId();
+            wrapper.eq("a." + CommonConstants.TENANT_ID_FIELD, tenantId);
+            wrapper.eq("r." + CommonConstants.TENANT_ID_FIELD, tenantId);
+        }
+        List<PerfAssessment> assessments = perfAssessmentDao.selectJoinList(PerfAssessment.class, wrapper);
+        if (CollectionUtil.isEmpty(assessments)) {
+            outputObject.setBeans(new ArrayList<>());
+            outputObject.settotal(pages.getTotal());
+            return;
+        }
+        List<String> staffIds = assessments.stream().map(PerfAssessment::getObjectId)
+            .filter(StrUtil::isNotEmpty).distinct().collect(Collectors.toList());
+        Map<String, Map<String, Object>> staffMap = CollectionUtil.isEmpty(staffIds)
+            ? new HashMap<>() : iAuthUserService.queryUserMationListByStaffIds(staffIds);
+        List<String> cycleIds = assessments.stream().map(PerfAssessment::getCycleId)
+            .filter(StrUtil::isNotEmpty).distinct().collect(Collectors.toList());
+        Map<String, PerfCycle> cycleMap = CollectionUtil.isEmpty(cycleIds)
+            ? new HashMap<>()
+            : perfCycleService.selectByIds(cycleIds.toArray(new String[0])).stream()
+            .collect(Collectors.toMap(PerfCycle::getId, item -> item, (a, b) -> a));
+        assessments.forEach(item -> {
+            item.setObjectMation(staffMap.get(item.getObjectId()));
+            item.setCycleMation(cycleMap.get(item.getCycleId()));
+        });
+        outputObject.setBeans(assessments);
+        outputObject.settotal(pages.getTotal());
+    }
+
+    @Override
+    public void queryMyAssessmentForRate(InputObject inputObject, OutputObject outputObject) {
+        String assessmentId = inputObject.getParams().get("assessmentId").toString();
+        String userId = inputObject.getLogParams().get("id").toString();
+        PerfAssessmentRater myRater = findMyRater(assessmentId, userId);
+        if (myRater == null) {
+            throw new CustomException("无权评价该考核单");
+        }
+        List<PerfAssessmentRaterScore> scores = perfAssessmentRaterScoreService.queryByRaterId(myRater.getId());
+        myRater.setScoreList(scores == null ? new ArrayList<>() : scores);
+        PerfAssessment assessment = perfAssessmentService.selectById(assessmentId);
+        assessment.setRaterList(Collections.singletonList(myRater));
+        outputObject.setBean(assessment);
+    }
+
+    @Override
     public void saveRaterScores(InputObject inputObject, OutputObject outputObject) {
         Map<String, Object> params = inputObject.getParams();
         String assessmentId = params.get("assessmentId").toString();
@@ -142,6 +237,19 @@ public class PerfAssessmentRaterServiceImpl
         PerfAssessmentRater rater = selectById(raterId);
         if (rater == null || !assessmentId.equals(rater.getAssessmentId())) {
             throw new CustomException("评价人不存在");
+        }
+        String loginUserId = inputObject.getLogParams().get("id").toString();
+        if (!StrUtil.equals(loginUserId, rater.getRaterUserId())) {
+            throw new CustomException("只能为自己的评价打分");
+        }
+        PerfAssessment assessment = perfAssessmentService.selectById(assessmentId);
+        if (assessment == null) {
+            throw new CustomException("考核单不存在");
+        }
+        if (!FlowableStateEnum.DRAFT.getKey().equals(assessment.getState())
+            && !FlowableStateEnum.REJECT.getKey().equals(assessment.getState())
+            && !FlowableStateEnum.REVOKE.getKey().equals(assessment.getState())) {
+            throw new CustomException("当前考核单状态不允许打分");
         }
         perfAssessmentRaterScoreService.saveScores(assessmentId, raterId, scoreList);
         rater.setState("done");
@@ -305,6 +413,17 @@ public class PerfAssessmentRaterServiceImpl
             }
         }
         perfAssessmentService.saveAfter360Aggregate(assessmentId, details);
+    }
+
+    private PerfAssessmentRater findMyRater(String assessmentId, String userId) {
+        if (StrUtil.isEmpty(assessmentId) || StrUtil.isEmpty(userId)) {
+            return null;
+        }
+        QueryWrapper<PerfAssessmentRater> wrapper = new QueryWrapper<>();
+        wrapper.eq(MybatisPlusUtil.toColumns(PerfAssessmentRater::getAssessmentId), assessmentId);
+        wrapper.eq(MybatisPlusUtil.toColumns(PerfAssessmentRater::getRaterUserId), userId);
+        wrapper.last("LIMIT 1");
+        return getOne(wrapper, false);
     }
 
     private List<PerfAssessmentRater> listRatersWithScores(String assessmentId) {

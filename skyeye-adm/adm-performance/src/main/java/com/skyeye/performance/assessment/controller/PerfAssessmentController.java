@@ -28,6 +28,13 @@ public class PerfAssessmentController {
         perfAssessmentService.queryPageList(inputObject, outputObject);
     }
 
+    @ApiOperation(id = "queryMyPerfAssessmentList", value = "我的考核单列表", method = "POST", allUse = "2")
+    @ApiImplicitParams(classBean = CommonPageInfo.class)
+    @RequestMapping("/post/PerfAssessmentController/queryMyAssessmentList")
+    public void queryMyAssessmentList(InputObject inputObject, OutputObject outputObject) {
+        perfAssessmentService.queryMyAssessmentList(inputObject, outputObject);
+    }
+
     @ApiOperation(id = "writePerfAssessment", value = "新增/编辑绩效考核单", method = "POST", allUse = "2")
     @ApiImplicitParams(classBean = PerfAssessment.class)
     @RequestMapping("/post/PerfAssessmentController/writePerfAssessment")

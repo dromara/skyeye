@@ -107,11 +107,16 @@ public class PerfAutoScoreHelper {
         String startMonth = DateUtil.toYearMonth(startTime);
         String endMonth = DateUtil.toYearMonth(endTime);
         if (StrUtil.hasBlank(startMonth, endMonth)) {
-            detail.setRemark("计件自动取分失败：周期日期无效");
+            detail.setRemark("计件自动取分失败：周期开始/结束日期无效，无法换算月份");
             return false;
         }
-        List<Map<String, Object>> rows = iPieceworkSystemService.queryByStaffAndMonths(
-            staffId, farmId, startMonth, endMonth);
+        List<Map<String, Object>> rows;
+        try {
+            rows = iPieceworkSystemService.queryByStaffAndMonths(staffId, farmId, startMonth, endMonth);
+        } catch (Exception e) {
+            detail.setRemark("计件自动取分失败：" + StrUtil.blankToDefault(e.getMessage(), "ERP 查询异常"));
+            return false;
+        }
         BigDecimal actual = BigDecimal.ZERO;
         if (CollectionUtil.isNotEmpty(rows)) {
             for (Map<String, Object> row : rows) {

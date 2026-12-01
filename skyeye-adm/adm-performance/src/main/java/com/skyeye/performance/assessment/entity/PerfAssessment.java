@@ -9,6 +9,7 @@ import com.skyeye.annotation.api.Property;
 import com.skyeye.annotation.cache.RedisCacheField;
 import com.skyeye.common.constans.RedisConstants;
 import com.skyeye.common.entity.features.SkyeyeFlowable;
+import com.skyeye.common.enumeration.WhetherEnum;
 import com.skyeye.performance.cycle.entity.PerfCycle;
 import com.skyeye.performance.scheme.entity.PerfScheme;
 import lombok.Data;
@@ -63,6 +64,14 @@ public class PerfAssessment extends SkyeyeFlowable {
     @ApiModelProperty(value = "等级")
     private String grade;
 
+    @TableField("is_assessed")
+    @ApiModelProperty(value = "是否已考核", enumClass = WhetherEnum.class)
+    private Integer isAssessed;
+
+    @TableField(exist = false)
+    @Property(value = "是否已考核信息")
+    private Map<String, Object> isAssessedMation;
+
     @TableField("remark")
     @ApiModelProperty(value = "备注")
     private String remark;
@@ -74,4 +83,20 @@ public class PerfAssessment extends SkyeyeFlowable {
     @TableField(exist = false)
     @ApiModelProperty(value = "360评价人。传入时按该列表同步：有id的保留，无id的新增，未出现的删除", required = "json")
     private List<PerfAssessmentRater> raterList;
+
+    @TableField(exist = false)
+    @Property(value = "当前登录人的评价人记录id（待我评价列表）")
+    private String myRaterId;
+
+    @TableField(exist = false)
+    @Property(value = "当前登录人的评价角色（待我评价列表）")
+    private String myRaterRole;
+
+    @TableField(exist = false)
+    @Property(value = "当前登录人的评价状态（待我评价列表）")
+    private String myRaterState;
+
+    @TableField(exist = false)
+    @Property(value = "当前登录人的评价权重（待我评价列表）")
+    private BigDecimal myRaterWeight;
 }

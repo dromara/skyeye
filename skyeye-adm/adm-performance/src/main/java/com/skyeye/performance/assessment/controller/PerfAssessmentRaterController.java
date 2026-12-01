@@ -4,6 +4,7 @@ import com.skyeye.annotation.api.Api;
 import com.skyeye.annotation.api.ApiImplicitParam;
 import com.skyeye.annotation.api.ApiImplicitParams;
 import com.skyeye.annotation.api.ApiOperation;
+import com.skyeye.common.entity.search.CommonPageInfo;
 import com.skyeye.common.object.InputObject;
 import com.skyeye.common.object.OutputObject;
 import com.skyeye.performance.assessment.service.PerfAssessmentRaterService;
@@ -24,6 +25,21 @@ public class PerfAssessmentRaterController {
     @RequestMapping("/post/PerfAssessmentRaterController/queryRaters")
     public void queryRaters(InputObject inputObject, OutputObject outputObject) {
         perfAssessmentRaterService.queryRaters(inputObject, outputObject);
+    }
+
+    @ApiOperation(id = "queryMyPendingPerfAssessmentList", value = "待我评价的考核单列表", method = "POST", allUse = "2")
+    @ApiImplicitParams(classBean = CommonPageInfo.class)
+    @RequestMapping("/post/PerfAssessmentRaterController/queryMyPendingList")
+    public void queryMyPendingList(InputObject inputObject, OutputObject outputObject) {
+        perfAssessmentRaterService.queryMyPendingList(inputObject, outputObject);
+    }
+
+    @ApiOperation(id = "queryMyPerfAssessmentForRate", value = "待我评价详情", method = "GET", allUse = "2")
+    @ApiImplicitParams({
+        @ApiImplicitParam(id = "assessmentId", name = "assessmentId", value = "考核单id", required = "required")})
+    @RequestMapping("/post/PerfAssessmentRaterController/queryMyAssessmentForRate")
+    public void queryMyAssessmentForRate(InputObject inputObject, OutputObject outputObject) {
+        perfAssessmentRaterService.queryMyAssessmentForRate(inputObject, outputObject);
     }
 
     @ApiOperation(id = "savePerfAssessmentRaterScores", value = "保存评价人打分", method = "POST", allUse = "2")

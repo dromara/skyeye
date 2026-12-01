@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -23,7 +24,11 @@ public class IPieceworkSystemServiceImpl implements IPieceworkSystemService {
         if (StrUtil.hasBlank(staffId, startMonth, endMonth)) {
             return new ArrayList<>();
         }
-        return ExecuteFeignClient.get(() -> iPieceworkSystemRest.queryPieceworkByStaffAndMonths(
-            staffId, StrUtil.blankToDefault(farmId, StrUtil.EMPTY), startMonth, endMonth)).getRows();
+        Map<String, Object> params = new HashMap<>();
+        params.put("staffId", staffId);
+        params.put("farmId", StrUtil.blankToDefault(farmId, StrUtil.EMPTY));
+        params.put("startMonth", startMonth);
+        params.put("endMonth", endMonth);
+        return ExecuteFeignClient.get(() -> iPieceworkSystemRest.queryPieceworkByStaffAndMonths(params)).getRows();
     }
 }
