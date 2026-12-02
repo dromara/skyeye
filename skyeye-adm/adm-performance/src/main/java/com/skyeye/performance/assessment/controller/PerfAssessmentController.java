@@ -91,7 +91,8 @@ public class PerfAssessmentController {
 
     @ApiOperation(id = "queryPerformanceDashboard", value = "绩效看板数据", method = "POST", allUse = "2")
     @ApiImplicitParams({
-        @ApiImplicitParam(id = "cycleId", name = "cycleId", value = "周期id")})
+        @ApiImplicitParam(id = "cycleId", name = "cycleId", value = "周期id"),
+        @ApiImplicitParam(id = "schemeId", name = "schemeId", value = "方案id")})
     @RequestMapping("/post/PerfAssessmentController/queryPerformanceDashboard")
     public void queryPerformanceDashboard(InputObject inputObject, OutputObject outputObject) {
         perfAssessmentService.queryPerformanceDashboard(inputObject, outputObject);

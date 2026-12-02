@@ -27,6 +27,15 @@ public class PerfSchemeController {
         perfSchemeService.queryPageList(inputObject, outputObject);
     }
 
+    @ApiOperation(id = "queryPerfSchemeListForSelect", value = "绩效考核方案下拉（id/name）", method = "POST", allUse = "2")
+    @ApiImplicitParams({
+        @ApiImplicitParam(id = "keyword", name = "keyword", value = "方案名称关键字"),
+        @ApiImplicitParam(id = "enabled", name = "enabled", value = "启停状态，1启用；不传查全部")})
+    @RequestMapping("/post/PerfSchemeController/queryListForSelect")
+    public void queryListForSelect(InputObject inputObject, OutputObject outputObject) {
+        perfSchemeService.queryListForSelect(inputObject, outputObject);
+    }
+
     @ApiOperation(id = "writePerfScheme", value = "新增/编辑绩效考核方案", method = "POST", allUse = "1")
     @ApiImplicitParams(classBean = PerfScheme.class)
     @RequestMapping("/post/PerfSchemeController/writePerfScheme")

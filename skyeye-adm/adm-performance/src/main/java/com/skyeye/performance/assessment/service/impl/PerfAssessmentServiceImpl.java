@@ -318,6 +318,24 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
             .filter(StrUtil::isNotEmpty)
             .collect(Collectors.toSet());
 
+        // 生成前先校验必填打分人，避免部分人已建单、部分人因无上级失败
+        List<String> raterErrors = new ArrayList<>();
+        for (String staffId : staffIds) {
+            if (StrUtil.isEmpty(staffId) || existedObjectIds.contains(staffId)) {
+                continue;
+            }
+            Map<String, Object> staffInfo = staffMap.getOrDefault(staffId, new HashMap<>());
+            String staffName = staffInfo.getOrDefault("name", staffId).toString();
+            String err = perfAssessmentRaterService.checkRequiredRaters(scheme, staffInfo);
+            if (StrUtil.isNotEmpty(err)) {
+                raterErrors.add(staffName + "：" + err);
+            }
+        }
+        if (CollectionUtil.isNotEmpty(raterErrors)) {
+            throw new CustomException("无法生成考核单，打分人解析失败（可在方案打分人中为「直接上级/被考核人」配置兜底人）："
+                + String.join("；", raterErrors));
+        }
+
         int created = 0;
         for (String staffId : staffIds) {
             if (StrUtil.isEmpty(staffId) || existedObjectIds.contains(staffId)) {
@@ -570,10 +588,14 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
     public void queryPerformanceDashboard(InputObject inputObject, OutputObject outputObject) {
         Map<String, Object> params = inputObject.getParams();
         String cycleId = params.getOrDefault("cycleId", StrUtil.EMPTY).toString();
+        String schemeId = params.getOrDefault("schemeId", StrUtil.EMPTY).toString();
 
         QueryWrapper<PerfAssessment> allWrapper = new QueryWrapper<>();
         if (StrUtil.isNotEmpty(cycleId)) {
             allWrapper.eq(MybatisPlusUtil.toColumns(PerfAssessment::getCycleId), cycleId);
+        }
+        if (StrUtil.isNotEmpty(schemeId)) {
+            allWrapper.eq(MybatisPlusUtil.toColumns(PerfAssessment::getSchemeId), schemeId);
         }
         List<PerfAssessment> allList = list(allWrapper);
         Map<String, Integer> stateDist = new HashMap<>();
@@ -595,13 +617,18 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
             ? new HashMap<>() : iAuthUserService.queryUserMationListByStaffIds(staffIds);
 
         Map<String, PerfScheme> schemeCache = new HashMap<>();
+        // 分数段优先用显式方案；否则用周期绑定方案，保证等级规则一致
         String preferredGradeRule = null;
-        if (StrUtil.isNotEmpty(cycleId)) {
+        String preferredSchemeId = schemeId;
+        if (StrUtil.isEmpty(preferredSchemeId) && StrUtil.isNotEmpty(cycleId)) {
             PerfCycle cycle = perfCycleService.selectById(cycleId);
-            if (cycle != null && StrUtil.isNotEmpty(cycle.getSchemeId())) {
-                PerfScheme scheme = getSchemeCached(cycle.getSchemeId(), schemeCache);
-                preferredGradeRule = scheme == null ? null : scheme.getGradeRule();
+            if (cycle != null) {
+                preferredSchemeId = cycle.getSchemeId();
             }
+        }
+        if (StrUtil.isNotEmpty(preferredSchemeId)) {
+            PerfScheme scheme = getSchemeCached(preferredSchemeId, schemeCache);
+            preferredGradeRule = scheme == null ? null : scheme.getGradeRule();
         }
         Map<String, Integer> scoreBand = ScoreBandUtil.initBandMap(preferredGradeRule);
 

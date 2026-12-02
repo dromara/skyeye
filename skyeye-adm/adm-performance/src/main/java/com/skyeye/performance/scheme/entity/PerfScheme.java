@@ -57,7 +57,7 @@ public class PerfScheme extends BaseGeneralInfo {
     private String objective;
 
     @TableField("rater_rule")
-    @ApiModelProperty(value = "打分人/360评价人规则JSON。KPI/OKR 默认直接上级；例：[{\"role\":\"上级\",\"defaultType\":\"leader\",\"defaultUserId\":\"\",\"selectable\":0,\"weight\":100}]")
+    @ApiModelProperty(value = "打分人/360评价人规则JSON。KPI/OKR 默认直接上级；fallbackUserId 为无上级/无账号时的兜底用户。例：[{\"role\":\"上级\",\"defaultType\":\"leader\",\"fallbackUserId\":\"[]\",\"selectable\":0,\"weight\":100}]")
     private String raterRule;
 
     @TableField(exist = false)

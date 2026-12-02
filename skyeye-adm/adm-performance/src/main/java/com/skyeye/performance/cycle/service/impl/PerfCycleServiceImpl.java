@@ -136,4 +136,27 @@ public class PerfCycleServiceImpl extends SkyeyeBusinessServiceImpl<PerfCycleDao
         outputObject.setBeans(list);
         outputObject.settotal(list == null ? 0 : list.size());
     }
+
+    @Override
+    public void queryListForSelect(InputObject inputObject, OutputObject outputObject) {
+        Map<String, Object> params = inputObject.getParams();
+        String keyword = params.getOrDefault("keyword", StrUtil.EMPTY).toString().trim();
+        String cycleState = params.getOrDefault("cycleState", StrUtil.EMPTY).toString().trim();
+        String schemeId = params.getOrDefault("schemeId", StrUtil.EMPTY).toString().trim();
+        QueryWrapper<PerfCycle> wrapper = new QueryWrapper<>();
+        wrapper.select(CommonConstants.ID, MybatisPlusUtil.toColumns(PerfCycle::getName));
+        if (StrUtil.isNotEmpty(schemeId)) {
+            wrapper.eq(MybatisPlusUtil.toColumns(PerfCycle::getSchemeId), schemeId);
+        }
+        if (StrUtil.isNotEmpty(keyword)) {
+            wrapper.like(MybatisPlusUtil.toColumns(PerfCycle::getName), keyword);
+        }
+        if (StrUtil.isNotEmpty(cycleState)) {
+            wrapper.eq(MybatisPlusUtil.toColumns(PerfCycle::getCycleState), cycleState);
+        }
+        wrapper.orderByDesc(MybatisPlusUtil.toColumns(PerfCycle::getCreateTime));
+        List<PerfCycle> list = list(wrapper);
+        outputObject.setBeans(list);
+        outputObject.settotal(list == null ? 0 : list.size());
+    }
 }

@@ -18,4 +18,9 @@ public interface PerfCycleService extends SkyeyeBusinessService<PerfCycle> {
      * 查询全部进行中的考核周期
      */
     void queryProcessingCycleList(InputObject inputObject, OutputObject outputObject);
+
+    /**
+     * 下拉选项：仅返回 id、name，可按关键字筛选，不分页截断。
+     */
+    void queryListForSelect(InputObject inputObject, OutputObject outputObject);
 }

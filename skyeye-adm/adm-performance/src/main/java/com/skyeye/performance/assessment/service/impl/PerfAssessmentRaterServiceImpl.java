@@ -116,18 +116,7 @@ public class PerfAssessmentRaterServiceImpl
         if (assessment == null || scheme == null) {
             return;
         }
-        List<JSONObject> roles = JsonConfigUtil.parseObjList(scheme.getRaterRule());
-        // KPI/OKR 未配置打分人时，默认直接上级（权重100%）
-        if (CollectionUtil.isEmpty(roles)
-            && !PerfSchemeType.DEGREE360.getKey().equals(scheme.getSchemeType())) {
-            JSONObject def = new JSONObject();
-            def.set("role", "上级");
-            def.set("defaultType", PerfDefaultRaterType.LEADER.getKey());
-            def.set("defaultUserId", "");
-            def.set("selectable", 0);
-            def.set("weight", 100);
-            roles = Collections.singletonList(def);
-        }
+        List<JSONObject> roles = resolveRoleConfigs(scheme);
         if (CollectionUtil.isEmpty(roles)) {
             return;
         }
@@ -137,6 +126,13 @@ public class PerfAssessmentRaterServiceImpl
                 iAuthUserService.queryUserMationListByStaffIds(java.util.Arrays.asList(assessment.getObjectId()));
             staff = staffMap.getOrDefault(assessment.getObjectId(), new HashMap<>());
         }
+        String err = checkRequiredRatersByRoles(roles, staff);
+        if (StrUtil.isNotEmpty(err)) {
+            String staffName = staff == null ? assessment.getObjectId()
+                : StrUtil.blankToDefault(String.valueOf(staff.getOrDefault("name", assessment.getObjectId())),
+                assessment.getObjectId());
+            throw new CustomException(staffName + "：" + err);
+        }
         String userId = StrUtil.EMPTY;
         for (JSONObject roleCfg : roles) {
             String role = roleCfg.getStr("role");
@@ -144,7 +140,7 @@ public class PerfAssessmentRaterServiceImpl
             if (StrUtil.isEmpty(role) || "1".equals(roleCfg.getStr("selectable"))) {
                 continue;
             }
-            List<String> raterUserIds = resolveDefaultUserIds(roleCfg, assessment, staff);
+            List<String> raterUserIds = resolveDefaultUserIds(roleCfg, staff);
             for (String raterUserId : raterUserIds) {
                 PerfAssessmentRater rater = new PerfAssessmentRater();
                 rater.setAssessmentId(assessment.getId());
@@ -155,6 +151,58 @@ public class PerfAssessmentRaterServiceImpl
                 createEntity(rater, userId);
             }
         }
+    }
+
+    @Override
+    public String checkRequiredRaters(PerfScheme scheme, Map<String, Object> staffInfo) {
+        if (scheme == null) {
+            return "考核方案不存在";
+        }
+        return checkRequiredRatersByRoles(resolveRoleConfigs(scheme), staffInfo);
+    }
+
+    private List<JSONObject> resolveRoleConfigs(PerfScheme scheme) {
+        List<JSONObject> roles = JsonConfigUtil.parseObjList(scheme.getRaterRule());
+        // KPI/OKR 未配置打分人时，默认直接上级（权重100%）
+        if (CollectionUtil.isEmpty(roles)
+            && !PerfSchemeType.DEGREE360.getKey().equals(scheme.getSchemeType())) {
+            JSONObject def = new JSONObject();
+            def.set("role", "上级");
+            def.set("defaultType", PerfDefaultRaterType.LEADER.getKey());
+            def.set("defaultUserId", "");
+            def.set("fallbackUserId", "");
+            def.set("selectable", 0);
+            def.set("weight", 100);
+            return Collections.singletonList(def);
+        }
+        return roles == null ? new ArrayList<>() : roles;
+    }
+
+    private String checkRequiredRatersByRoles(List<JSONObject> roles, Map<String, Object> staff) {
+        if (CollectionUtil.isEmpty(roles)) {
+            return null;
+        }
+        for (JSONObject roleCfg : roles) {
+            String role = roleCfg.getStr("role");
+            if (StrUtil.isEmpty(role) || "1".equals(roleCfg.getStr("selectable"))) {
+                continue;
+            }
+            List<String> raterUserIds = resolveDefaultUserIds(roleCfg, staff);
+            if (CollectionUtil.isEmpty(raterUserIds)) {
+                String defaultType = roleCfg.getStr("defaultType");
+                if (PerfDefaultRaterType.LEADER.getKey().equals(defaultType)) {
+                    return "角色「" + role + "」无直接上级（或上级无账号），且未配置兜底人";
+                }
+                if (PerfDefaultRaterType.ASSESSED.getKey().equals(defaultType)) {
+                    return "角色「" + role + "」被考核人无登录账号，且未配置兜底人";
+                }
+                if (PerfDefaultRaterType.USER.getKey().equals(defaultType)) {
+                    return "角色「" + role + "」未配置指定用户";
+                }
+                return "角色「" + role + "」无法解析打分人";
+            }
+        }
+        return null;
     }
 
     @Override
@@ -330,9 +378,9 @@ public class PerfAssessmentRaterServiceImpl
             if (!"1".equals(roleCfg.getStr("selectable"))) {
                 throw new CustomException("角色「" + item.getRaterRole() + "」不能在考核单中选择");
             }
-            List<String> allowedUserIds = resolveDefaultUserIds(roleCfg, dbAssessment, dbAssessment.getObjectMation());
+            List<String> allowedUserIds = resolveDefaultUserIds(roleCfg, dbAssessment.getObjectMation());
             if (CollectionUtil.isEmpty(allowedUserIds)) {
-                throw new CustomException("角色「" + item.getRaterRole() + "」默认评价人没有登录账号");
+                throw new CustomException("角色「" + item.getRaterRole() + "」默认评价人没有登录账号，且未配置兜底人");
             }
             List<String> raterUserIds;
             if (PerfDefaultRaterType.USER.getKey().equals(roleCfg.getStr("defaultType"))) {
@@ -467,29 +515,28 @@ public class PerfAssessmentRaterServiceImpl
     }
 
     /**
-     * 按方案上的「默认评价人」解析出要写入评价人表的用户 id。员工档案没有上级用户 id，直属上级只存 leaderStaffId，所以要再查一次账号。
-     * <p>
-     * 例：被考核人张三 staffId=S1、userId=U1，直属上级李四 staffId=S2、userId=U2。
-     * 默认评价人是「被考核人」时返回 U1；是「直接上级」时用 S2 查出李四，返回 U2。
-     * 李四没有登录账号（userId 为空）时返回 null，这条评价人不生成。
-     * 「指定用户」按 defaultUserId 里的用户 id 列表，每人生成一条评价人。
-     * </p>
+     * 按方案「默认打分人」解析用户 id；直接上级/被考核人解析不到时，使用角色上的 fallbackUserId 兜底。
      */
-    private List<String> resolveDefaultUserIds(JSONObject roleCfg, PerfAssessment assessment, Map<String, Object> staff) {
+    private List<String> resolveDefaultUserIds(JSONObject roleCfg, Map<String, Object> staff) {
         String defaultType = roleCfg.getStr("defaultType");
         if (PerfDefaultRaterType.ASSESSED.getKey().equals(defaultType)) {
             String userId = userIdOfStaff(staff);
-            return StrUtil.isEmpty(userId) ? new ArrayList<>() : java.util.Collections.singletonList(userId);
+            if (StrUtil.isNotEmpty(userId)) {
+                return java.util.Collections.singletonList(userId);
+            }
+            return parseUserIds(roleCfg.getStr("fallbackUserId"));
         }
         if (PerfDefaultRaterType.LEADER.getKey().equals(defaultType)) {
             Object leader = staff == null ? null : staff.get("leaderStaffId");
-            if (leader == null || StrUtil.isEmpty(leader.toString())) {
-                return new ArrayList<>();
+            if (leader != null && StrUtil.isNotEmpty(leader.toString())) {
+                Map<String, Map<String, Object>> leaderMap =
+                    iAuthUserService.queryUserMationListByStaffIds(java.util.Arrays.asList(leader.toString()));
+                String userId = userIdOfStaff(leaderMap.get(leader.toString()));
+                if (StrUtil.isNotEmpty(userId)) {
+                    return java.util.Collections.singletonList(userId);
+                }
             }
-            Map<String, Map<String, Object>> leaderMap =
-                iAuthUserService.queryUserMationListByStaffIds(java.util.Arrays.asList(leader.toString()));
-            String userId = userIdOfStaff(leaderMap.get(leader.toString()));
-            return StrUtil.isEmpty(userId) ? new ArrayList<>() : java.util.Collections.singletonList(userId);
+            return parseUserIds(roleCfg.getStr("fallbackUserId"));
         }
         if (PerfDefaultRaterType.USER.getKey().equals(defaultType)) {
             return parseUserIds(roleCfg.getStr("defaultUserId"));

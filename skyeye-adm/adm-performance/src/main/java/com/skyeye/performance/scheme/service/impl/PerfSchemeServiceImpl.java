@@ -11,7 +11,10 @@ import com.skyeye.common.constans.CommonCharConstants;
 import com.skyeye.common.constans.CommonConstants;
 import com.skyeye.common.entity.search.CommonPageInfo;
 import com.skyeye.common.enumeration.ApplicableObjectsType;
+import com.skyeye.common.object.InputObject;
+import com.skyeye.common.object.OutputObject;
 import com.skyeye.common.util.JsonConfigUtil;
+import com.skyeye.common.util.NumberParseUtil;
 import com.skyeye.common.util.mybatisplus.MybatisPlusUtil;
 import com.skyeye.exception.CustomException;
 import com.skyeye.organization.service.ICompanyService;
@@ -199,21 +202,29 @@ public class PerfSchemeServiceImpl extends SkyeyeBusinessServiceImpl<PerfSchemeD
             if (PerfDefaultRaterType.USER.getKey().equals(rule.getStr("defaultType"))) {
                 userIds.addAll(parseDefaultUserIds(rule.getStr("defaultUserId")));
             }
+            userIds.addAll(parseDefaultUserIds(rule.getStr("fallbackUserId")));
         }
         Map<String, Map<String, Object>> userMap = CollectionUtil.isEmpty(userIds)
             ? new java.util.HashMap<>() : iAuthUserService.queryUserNameList(userIds);
         for (cn.hutool.json.JSONObject rule : rules) {
-            if (!PerfDefaultRaterType.USER.getKey().equals(rule.getStr("defaultType"))) {
-                continue;
+            if (PerfDefaultRaterType.USER.getKey().equals(rule.getStr("defaultType"))) {
+                List<Map<String, Object>> mation = new java.util.ArrayList<>();
+                for (String userId : parseDefaultUserIds(rule.getStr("defaultUserId"))) {
+                    Map<String, Object> user = userMap.get(userId);
+                    if (CollectionUtil.isNotEmpty(user)) {
+                        mation.add(user);
+                    }
+                }
+                rule.set("defaultUserMation", mation);
             }
-            List<Map<String, Object>> mation = new java.util.ArrayList<>();
-            for (String userId : parseDefaultUserIds(rule.getStr("defaultUserId"))) {
+            List<Map<String, Object>> fallbackMation = new java.util.ArrayList<>();
+            for (String userId : parseDefaultUserIds(rule.getStr("fallbackUserId"))) {
                 Map<String, Object> user = userMap.get(userId);
                 if (CollectionUtil.isNotEmpty(user)) {
-                    mation.add(user);
+                    fallbackMation.add(user);
                 }
             }
-            rule.set("defaultUserMation", mation);
+            rule.set("fallbackUserMation", fallbackMation);
         }
         return cn.hutool.json.JSONUtil.toJsonStr(rules);
     }
@@ -310,6 +321,26 @@ public class PerfSchemeServiceImpl extends SkyeyeBusinessServiceImpl<PerfSchemeD
             return new java.util.ArrayList<>();
         }
         return JSONUtil.toList(raw, String.class);
+    }
+
+    @Override
+    public void queryListForSelect(InputObject inputObject, OutputObject outputObject) {
+        Map<String, Object> params = inputObject.getParams();
+        String keyword = params.getOrDefault("keyword", StrUtil.EMPTY).toString().trim();
+        // enabled=1 仅启用；不传则全部（看板历史方案也要能选）
+        String enabled = params.getOrDefault("enabled", StrUtil.EMPTY).toString().trim();
+        QueryWrapper<PerfScheme> wrapper = new QueryWrapper<>();
+        wrapper.select(CommonConstants.ID, MybatisPlusUtil.toColumns(PerfScheme::getName));
+        if (StrUtil.isNotEmpty(keyword)) {
+            wrapper.like(MybatisPlusUtil.toColumns(PerfScheme::getName), keyword);
+        }
+        if (StrUtil.isNotEmpty(enabled)) {
+            wrapper.eq(MybatisPlusUtil.toColumns(PerfScheme::getEnabled), NumberParseUtil.parseInt(enabled));
+        }
+        wrapper.orderByDesc(MybatisPlusUtil.toColumns(PerfScheme::getCreateTime));
+        List<PerfScheme> list = list(wrapper);
+        outputObject.setBeans(list);
+        outputObject.settotal(list == null ? 0 : list.size());
     }
 
     @Override

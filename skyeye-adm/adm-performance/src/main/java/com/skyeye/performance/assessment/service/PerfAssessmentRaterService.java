@@ -20,6 +20,12 @@ public interface PerfAssessmentRaterService extends SkyeyeBusinessService<PerfAs
 
     void initRatersForAssessment(PerfAssessment assessment, PerfScheme scheme, Map<String, Object> staffInfo);
 
+    /**
+     * 校验必填打分人（非「考核单可选」）能否解析出用户。
+     * 无法解析时返回原因文案；可解析返回 null。
+     */
+    String checkRequiredRaters(PerfScheme scheme, Map<String, Object> staffInfo);
+
     void queryRaters(InputObject inputObject, OutputObject outputObject);
 
     /**

@@ -71,4 +71,14 @@ public class PerfCycleController {
     public void queryProcessingCycleList(InputObject inputObject, OutputObject outputObject) {
         perfCycleService.queryProcessingCycleList(inputObject, outputObject);
     }
+
+    @ApiOperation(id = "queryPerfCycleListForSelect", value = "绩效考核周期下拉（id/name）", method = "POST", allUse = "2")
+    @ApiImplicitParams({
+        @ApiImplicitParam(id = "schemeId", name = "schemeId", value = "考核方案id"),
+        @ApiImplicitParam(id = "keyword", name = "keyword", value = "周期名称关键字"),
+        @ApiImplicitParam(id = "cycleState", name = "cycleState", value = "周期状态；不传查全部")})
+    @RequestMapping("/post/PerfCycleController/queryListForSelect")
+    public void queryListForSelect(InputObject inputObject, OutputObject outputObject) {
+        perfCycleService.queryListForSelect(inputObject, outputObject);
+    }
 }
