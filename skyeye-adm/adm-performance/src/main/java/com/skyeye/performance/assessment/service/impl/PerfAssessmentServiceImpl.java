@@ -251,6 +251,45 @@ public class PerfAssessmentServiceImpl extends SkyeyeBusinessServiceImpl<PerfAss
     }
 
     @Override
+    public void clearByCycle(InputObject inputObject, OutputObject outputObject) {
+        String cycleId = inputObject.getParams().getOrDefault("cycleId", StrUtil.EMPTY).toString();
+        QueryWrapper<PerfAssessment> allWrapper = new QueryWrapper<>();
+        allWrapper.eq(MybatisPlusUtil.toColumns(PerfAssessment::getCycleId), cycleId);
+        List<PerfAssessment> allList = list(allWrapper);
+        Map<String, Object> result = new HashMap<>();
+        result.put("clearedCount", 0);
+        result.put("skippedCount", 0);
+        if (CollectionUtil.isEmpty(allList)) {
+            result.put("message", "本周期暂无考核单");
+            outputObject.setBean(result);
+            return;
+        }
+        List<String> protectStates = Arrays.asList(
+            FlowableStateEnum.IN_EXAMINE.getKey(),
+            FlowableStateEnum.PASS.getKey()
+        );
+        List<PerfAssessment> clearList = allList.stream()
+            .filter(item -> !protectStates.contains(item.getState()))
+            .collect(Collectors.toList());
+        int skipCount = allList.size() - clearList.size();
+        result.put("skippedCount", skipCount);
+        if (CollectionUtil.isEmpty(clearList)) {
+            result.put("message", "没有可清空的考核单（审核中/审核通过已保留）");
+            outputObject.setBean(result);
+            return;
+        }
+        List<String> ids = clearList.stream().map(PerfAssessment::getId).collect(Collectors.toList());
+        deleteById(ids);
+        result.put("clearedCount", ids.size());
+        String tip = "已清空 " + ids.size() + " 条考核单";
+        if (skipCount > 0) {
+            tip += "，另有 " + skipCount + " 条审核中/审核通过已保留";
+        }
+        result.put("message", tip);
+        // 提示放 bean，避免 setReturnMessage 把 returnCode 打成 -9999
+        outputObject.setBean(result);
+    }
+
     public int generateByCycle(PerfCycle cycle, String userId) {
         if (PerfCycleState.CLOSED.getKey().equals(cycle.getCycleState())) {
             throw new CustomException("周期已关闭，无法生成考核单");

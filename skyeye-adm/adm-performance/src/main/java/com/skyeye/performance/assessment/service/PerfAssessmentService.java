@@ -30,4 +30,9 @@ public interface PerfAssessmentService extends SkyeyeBusinessService<PerfAssessm
      * 360汇总后只更新明细得分与考核单总分/等级，不走完整 write 链路。
      */
     void saveAfter360Aggregate(String assessmentId, List<PerfAssessmentDetail> details);
+
+    /**
+     * 按周期清空考核单：仅删除非「审核中 / 审核通过」的单据。
+     */
+    void clearByCycle(InputObject inputObject, OutputObject outputObject);
 }

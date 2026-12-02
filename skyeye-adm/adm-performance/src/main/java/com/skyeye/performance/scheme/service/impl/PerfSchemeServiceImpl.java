@@ -107,9 +107,14 @@ public class PerfSchemeServiceImpl extends SkyeyeBusinessServiceImpl<PerfSchemeD
             && StrUtil.isBlank(entity.getObjective())) {
             throw new CustomException("OKR 方案请填写目标（Objective）");
         }
-        if (PerfSchemeType.DEGREE360.getKey().equals(entity.getSchemeType())) {
-            validateRaterRule(entity.getRaterRule());
+        // KPI/OKR/360 均需配置打分人；未传时 KPI/OKR 默认直接上级
+        if (StrUtil.isBlank(entity.getRaterRule()) || "[]".equals(entity.getRaterRule().trim())) {
+            if (!PerfSchemeType.DEGREE360.getKey().equals(entity.getSchemeType())) {
+                entity.setRaterRule(
+                    "[{\"role\":\"上级\",\"defaultType\":\"leader\",\"defaultUserId\":\"\",\"selectable\":0,\"weight\":100}]");
+            }
         }
+        validateRaterRule(entity.getRaterRule());
         if (StrUtil.isEmpty(entity.getGradeRule())) {
             throw new CustomException("请配置等级规则");
         }
@@ -270,33 +275,33 @@ public class PerfSchemeServiceImpl extends SkyeyeBusinessServiceImpl<PerfSchemeD
 
     private void validateRaterRule(String raterRule) {
         if (StrUtil.isBlank(raterRule)) {
-            throw new CustomException("360方案请配置评价人权重规则");
+            throw new CustomException("请配置打分人/评价人权重规则");
         }
         java.util.List<cn.hutool.json.JSONObject> rules = JsonConfigUtil.parseObjList(raterRule);
         if (CollectionUtil.isEmpty(rules)) {
-            throw new CustomException("360方案请至少配置一类评价人");
+            throw new CustomException("请至少配置一类打分人");
         }
         BigDecimal total = BigDecimal.ZERO;
         for (cn.hutool.json.JSONObject rule : rules) {
             String roleName = rule.getStr("role");
             if (StrUtil.isEmpty(roleName)) {
-                throw new CustomException("评价人角色不能为空");
+                throw new CustomException("打分角色不能为空");
             }
             String defaultType = rule.getStr("defaultType");
             if (StrUtil.isEmpty(defaultType) || PerfDefaultRaterType.getMation(defaultType).isEmpty()) {
-                throw new CustomException("角色「" + roleName + "」请选择默认评价人");
+                throw new CustomException("角色「" + roleName + "」请选择默认打分人");
             }
             if (PerfDefaultRaterType.USER.getKey().equals(defaultType) && CollectionUtil.isEmpty(parseDefaultUserIds(rule.getStr("defaultUserId")))) {
                 throw new CustomException("角色「" + roleName + "」请选择指定用户");
             }
             BigDecimal weight = rule.getBigDecimal("weight", BigDecimal.ZERO);
             if (weight.compareTo(BigDecimal.ZERO) <= 0) {
-                throw new CustomException("评价人权重必须大于0");
+                throw new CustomException("打分人权重必须大于0");
             }
             total = total.add(weight);
         }
         if (total.compareTo(new BigDecimal("100")) != 0) {
-            throw new CustomException("360评价人权重合计必须为100%");
+            throw new CustomException("打分人权重合计必须为100%");
         }
     }
 

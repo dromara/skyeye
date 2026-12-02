@@ -113,11 +113,21 @@ public class PerfAssessmentRaterServiceImpl
 
     @Override
     public void initRatersForAssessment(PerfAssessment assessment, PerfScheme scheme, Map<String, Object> staffInfo) {
-        if (assessment == null || scheme == null
-            || !PerfSchemeType.DEGREE360.getKey().equals(scheme.getSchemeType())) {
+        if (assessment == null || scheme == null) {
             return;
         }
         List<JSONObject> roles = JsonConfigUtil.parseObjList(scheme.getRaterRule());
+        // KPI/OKR 未配置打分人时，默认直接上级（权重100%）
+        if (CollectionUtil.isEmpty(roles)
+            && !PerfSchemeType.DEGREE360.getKey().equals(scheme.getSchemeType())) {
+            JSONObject def = new JSONObject();
+            def.set("role", "上级");
+            def.set("defaultType", PerfDefaultRaterType.LEADER.getKey());
+            def.set("defaultUserId", "");
+            def.set("selectable", 0);
+            def.set("weight", 100);
+            roles = Collections.singletonList(def);
+        }
         if (CollectionUtil.isEmpty(roles)) {
             return;
         }
@@ -255,6 +265,13 @@ public class PerfAssessmentRaterServiceImpl
         rater.setState("done");
         updateById(rater);
         List<PerfAssessmentRater> list = queryByAssessmentId(assessmentId);
+        // 全部评价人评完后自动汇总到明细（KPI 单人打分也适用，无需再点「汇总」）
+        boolean allDone = CollectionUtil.isNotEmpty(list)
+            && list.stream().allMatch(item -> "done".equals(item.getState()));
+        if (allDone) {
+            doAggregateToDetails(assessmentId);
+            list = queryByAssessmentId(assessmentId);
+        }
         outputObject.setBeans(list);
         outputObject.settotal(list.size());
     }
@@ -355,6 +372,13 @@ public class PerfAssessmentRaterServiceImpl
     @Override
     public void aggregateRaterScores(InputObject inputObject, OutputObject outputObject) {
         String assessmentId = inputObject.getParams().get("id").toString();
+        doAggregateToDetails(assessmentId);
+    }
+
+    /**
+     * 按评价人权重汇总到考核明细，并回写总分/等级。
+     */
+    private void doAggregateToDetails(String assessmentId) {
         List<PerfAssessmentRater> raters = listRatersWithScores(assessmentId);
         if (CollectionUtil.isEmpty(raters)) {
             throw new CustomException("请先配置评价人");
@@ -409,7 +433,7 @@ public class PerfAssessmentRaterServiceImpl
             }
             if (weightSum.compareTo(BigDecimal.ZERO) > 0) {
                 detail.setScore(weightedSum.divide(weightSum, 2, RoundingMode.HALF_UP));
-                detail.setRemark(StrUtil.blankToDefault(detail.getRemark(), "360加权汇总"));
+                detail.setRemark(StrUtil.blankToDefault(detail.getRemark(), "评价加权汇总"));
             }
         }
         perfAssessmentService.saveAfter360Aggregate(assessmentId, details);

@@ -52,7 +52,7 @@ public class PerfAssessmentRaterController {
         perfAssessmentRaterService.saveRaterScores(inputObject, outputObject);
     }
 
-    @ApiOperation(id = "aggregatePerfAssessmentRaterScores", value = "汇总360评价到考核明细", method = "POST", allUse = "2")
+    @ApiOperation(id = "aggregatePerfAssessmentRaterScores", value = "汇总评价/打分到考核明细", method = "POST", allUse = "2")
     @ApiImplicitParams({
         @ApiImplicitParam(id = "id", name = "id", value = "考核单id", required = "required")})
     @RequestMapping("/post/PerfAssessmentRaterController/aggregateRaterScores")

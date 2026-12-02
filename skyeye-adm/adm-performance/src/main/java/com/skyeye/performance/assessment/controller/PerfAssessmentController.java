@@ -58,6 +58,14 @@ public class PerfAssessmentController {
         perfAssessmentService.deleteById(inputObject, outputObject);
     }
 
+    @ApiOperation(id = "clearPerfAssessmentByCycle", value = "按周期一键清空考核单（不含审核中/审核通过）", method = "POST", allUse = "2")
+    @ApiImplicitParams({
+        @ApiImplicitParam(id = "cycleId", name = "cycleId", value = "周期id", required = "required")})
+    @RequestMapping("/post/PerfAssessmentController/clearByCycle")
+    public void clearByCycle(InputObject inputObject, OutputObject outputObject) {
+        perfAssessmentService.clearByCycle(inputObject, outputObject);
+    }
+
     @ApiOperation(id = "submitToApprovalPerfAssessment", value = "绩效考核单提交审批", method = "POST", allUse = "2")
     @ApiImplicitParams(classBean = SubmitSkyeyeFlowable.class)
     @RequestMapping("/post/PerfAssessmentController/submitToApproval")
