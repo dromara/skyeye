@@ -141,7 +141,9 @@ public class MachinProcedureFarmServiceImpl extends SkyeyeBusinessServiceImpl<Ma
             .filter(StrUtil::isNotEmpty).distinct().collect(Collectors.toList());
         Map<String, Machin> machinMap = machinService.selectMapByIds(machinIds);
         // 批量查询各加工单的工序，构建 (machinId, childId, bomChildId, wayProcedureId, orderBy) -> state，用于批量判断前序是否完工
-        Map<String, Integer> procedureStateByKey = buildProcedureStateKeyMap(machinIds);
+        Map<String, Map<String, MachinProcedure>> procedureMapByMachinId = machinProcedureService.queryMachinProcedureMapByMachinIds(machinIds);
+        Map<String, Integer> procedureStateByKey = buildProcedureStateKeyMap(procedureMapByMachinId);
+        Map<String, List<MachinProcedure>> procedureByChild = groupProceduresByChild(procedureMapByMachinId);
         // 判断是否是最后一条工序；判断前序工序是否已完工（当前工序是否可执行）
         beans.forEach(bean -> {
             String machinId = MapUtil.getStr(bean, "machinId");
@@ -160,22 +162,87 @@ public class MachinProcedureFarmServiceImpl extends SkyeyeBusinessServiceImpl<Ma
                 // 前序工序是否已完工：根据批量查出的工序状态在内存中判断，不再循环内查库
                 boolean canExecute = resolveCanExecute(procedureStateByKey, machinId, machinProcedureMation);
                 bean.put("canExecute", canExecute);
+                bean.put("procedureRoute", buildVisibleRoute(procedureByChild, machinId, childId, bomChildId, wayProcedureId,
+                    procedureId, machinProcedureMation.get("orderBy")));
             } else {
                 bean.put("isLastProcedure", false);
                 bean.put("canExecute", false);
+                bean.put("procedureRoute", Collections.emptyList());
             }
         });
         return beans;
     }
 
     /**
+     * 按加工单子件汇总工序，并补上工序名称。
+     */
+    private Map<String, List<MachinProcedure>> groupProceduresByChild(Map<String, Map<String, MachinProcedure>> procedureMapByMachinId) {
+        List<MachinProcedure> allProcedures = new ArrayList<>();
+        procedureMapByMachinId.values().forEach(map -> allProcedures.addAll(map.values()));
+        if (CollectionUtil.isNotEmpty(allProcedures)) {
+            workProcedureService.setDataMation(allProcedures, MachinProcedure::getProcedureId);
+        }
+        Map<String, List<MachinProcedure>> byChild = new HashMap<>();
+        for (MachinProcedure proc : allProcedures) {
+            String childKey = procedureChildKey(proc.getParentId(), proc.getChildId());
+            byChild.computeIfAbsent(childKey, key -> new ArrayList<>()).add(proc);
+        }
+        return byChild;
+    }
+
+    /**
+     * 当前工序所在路线。产品工序要把同子件下的 BOM 子件工序放在前面，这些子件工序就是它的前置工序。
+     */
+    private List<Map<String, Object>> buildVisibleRoute(Map<String, List<MachinProcedure>> procedureByChild, String machinId,
+                                                        String childId, String bomChildId, String wayProcedureId,
+                                                        String procedureId, Object orderByObj) {
+        List<MachinProcedure> all = procedureByChild.getOrDefault(procedureChildKey(machinId, childId), Collections.emptyList());
+        List<MachinProcedure> chain = new ArrayList<>();
+        Comparator<MachinProcedure> byOrder = Comparator.comparing(proc -> proc.getOrderBy() == null ? 0 : proc.getOrderBy());
+        if (StrUtil.isEmpty(bomChildId)) {
+            List<MachinProcedure> bomProcedures = all.stream()
+                .filter(proc -> StrUtil.isNotEmpty(proc.getBomChildId()))
+                .sorted(Comparator.comparing((MachinProcedure proc) -> StrUtil.blankToDefault(proc.getBomChildId(), ""))
+                    .thenComparing(byOrder))
+                .collect(Collectors.toList());
+            List<MachinProcedure> productProcedures = all.stream()
+                .filter(proc -> StrUtil.isEmpty(proc.getBomChildId()) && StrUtil.equals(proc.getWayProcedureId(), wayProcedureId))
+                .sorted(byOrder)
+                .collect(Collectors.toList());
+            chain.addAll(bomProcedures);
+            chain.addAll(productProcedures);
+        } else {
+            all.stream()
+                .filter(proc -> StrUtil.equals(proc.getBomChildId(), bomChildId) && StrUtil.equals(proc.getWayProcedureId(), wayProcedureId))
+                .sorted(byOrder)
+                .forEach(chain::add);
+        }
+        Integer orderBy = orderByObj instanceof Number ? ((Number) orderByObj).intValue() : null;
+        List<Map<String, Object>> nodes = new ArrayList<>();
+        for (MachinProcedure proc : chain) {
+            Map<String, Object> node = new HashMap<>();
+            node.put("orderBy", proc.getOrderBy());
+            node.put("procedureId", proc.getProcedureId());
+            node.put("state", proc.getState());
+            WorkProcedure procedureMation = proc.getProcedureMation();
+            node.put("name", procedureMation == null ? "" : procedureMation.getName());
+            boolean sameProcedure = StrUtil.equals(proc.getProcedureId(), procedureId);
+            boolean sameOrder = orderBy == null || ObjectUtil.equal(proc.getOrderBy(), orderBy);
+            boolean sameBomChild = StrUtil.equals(StrUtil.blankToDefault(proc.getBomChildId(), ""), StrUtil.blankToDefault(bomChildId, ""));
+            node.put("current", sameProcedure && sameOrder && sameBomChild);
+            nodes.add(node);
+        }
+        return nodes;
+    }
+
+    private static String procedureChildKey(String machinId, String childId) {
+        return (machinId != null ? machinId : "") + "|" + (childId != null ? childId : "");
+    }
+
+    /**
      * 批量查询加工单工序，构建 (machinId, childId, bomChildId, wayProcedureId, orderBy) -> state 映射
      */
-    private Map<String, Integer> buildProcedureStateKeyMap(List<String> machinIds) {
-        if (CollectionUtil.isEmpty(machinIds)) {
-            return Collections.emptyMap();
-        }
-        Map<String, Map<String, MachinProcedure>> procedureMapByMachinId = machinProcedureService.queryMachinProcedureMapByMachinIds(machinIds);
+    private Map<String, Integer> buildProcedureStateKeyMap(Map<String, Map<String, MachinProcedure>> procedureMapByMachinId) {
         Map<String, Integer> stateByKey = new HashMap<>();
         for (Map.Entry<String, Map<String, MachinProcedure>> entry : procedureMapByMachinId.entrySet()) {
             String machinId = entry.getKey();
@@ -288,7 +355,24 @@ public class MachinProcedureFarmServiceImpl extends SkyeyeBusinessServiceImpl<Ma
         iAuthUserService.setName(machinProcedureAccepts, "createId", "createName");
         iAuthUserService.setName(machinProcedureAccepts, "lastUpdateId", "lastUpdateName");
         machinProcedureFarm.setMachinPutList(machinPutList);
+        fillProcedureRoute(machinProcedureFarm);
         return machinProcedureFarm;
+    }
+
+    /**
+     * 详情页补工序路线，口径与列表 queryPageDataList 一致。
+     */
+    private void fillProcedureRoute(MachinProcedureFarm farm) {
+        MachinProcedure current = farm.getMachinProcedureMation();
+        if (current == null || StrUtil.isEmpty(farm.getMachinId())) {
+            farm.setProcedureRoute(Collections.emptyList());
+            return;
+        }
+        Map<String, Map<String, MachinProcedure>> procedureMapByMachinId = machinProcedureService
+            .queryMachinProcedureMapByMachinIds(Collections.singletonList(farm.getMachinId()));
+        Map<String, List<MachinProcedure>> procedureByChild = groupProceduresByChild(procedureMapByMachinId);
+        farm.setProcedureRoute(buildVisibleRoute(procedureByChild, farm.getMachinId(), current.getChildId(),
+            current.getBomChildId(), current.getWayProcedureId(), current.getProcedureId(), current.getOrderBy()));
     }
 
     @Override

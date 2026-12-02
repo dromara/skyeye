@@ -110,4 +110,8 @@ public class MachinProcedureFarm extends OperatorUserInfo {
     @Property(value = "车间加工入库单列表")
     private List<MachinPut> machinPutList;
 
+    @TableField(exist = false)
+    @Property(value = "工序路线")
+    private List<Map<String, Object>> procedureRoute;
+
 }
