@@ -25,6 +25,7 @@ import com.skyeye.entity.ErpOrderItem;
 import com.skyeye.exception.CustomException;
 import com.skyeye.material.classenum.MaterialInOrderType;
 import com.skyeye.material.classenum.MaterialNormsStockType;
+import com.skyeye.rest.ifs.credit.service.IfsCreditControlService;
 import com.skyeye.seal.classenum.SealOutLetFromType;
 import com.skyeye.seal.dao.SalesOutLetDao;
 import com.skyeye.seal.entity.SalesExchanges;
@@ -68,6 +69,9 @@ public class SalesOutLetServiceImpl extends SkyeyeErpOrderServiceImpl<SalesOutLe
     @Autowired
     private SalesExchangesService salesExchangesService;
 
+    @Autowired
+    private IfsCreditControlService ifsCreditControlService;
+
     @Override
     public List<Map<String, Object>> queryPageDataList(InputObject inputObject) {
         List<Map<String, Object>> beans = super.queryPageDataList(inputObject);
@@ -80,6 +84,24 @@ public class SalesOutLetServiceImpl extends SkyeyeErpOrderServiceImpl<SalesOutLe
     public void validatorEntity(SalesOutLet entity) {
         entity.setOtherState(DepotOutState.NEED_OUT.getKey());
         checkMaterialNorms(entity, false);
+        checkCustomerCredit(entity);
+    }
+
+    private void checkCustomerCredit(SalesOutLet entity) {
+        if (StrUtil.isBlank(entity.getHolderId())) {
+            return;
+        }
+        Map<String, Object> params = new java.util.HashMap<>();
+        params.put("customerId", entity.getHolderId());
+        params.put("amount", StrUtil.blankToDefault(entity.getTotalPrice(), "0"));
+        params.put("strict", "1");
+        try {
+            ifsCreditControlService.checkCustomerCredit(params);
+        } catch (CustomException ex) {
+            if (StrUtil.contains(ex.getMessage(), "应收") || StrUtil.contains(ex.getMessage(), "超额")) {
+                throw ex;
+            }
+        }
     }
 
     @Override

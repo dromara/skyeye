@@ -128,7 +128,7 @@ public class SalesOrderServiceImpl extends SkyeyeErpOrderServiceImpl<SalesOrderD
         try {
             ifsCreditControlService.checkCustomerCredit(params);
         } catch (CustomException ex) {
-            if (StrUtil.contains(ex.getMessage(), "应收")) {
+            if (StrUtil.contains(ex.getMessage(), "应收") || StrUtil.contains(ex.getMessage(), "超额")) {
                 throw ex;
             }
         }

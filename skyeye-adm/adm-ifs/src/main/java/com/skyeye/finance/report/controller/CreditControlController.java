@@ -24,8 +24,7 @@ public class CreditControlController {
         @ApiImplicitParam(id = "setOfBooksId", name = "setOfBooksId", value = "账套id"),
         @ApiImplicitParam(id = "periodCode", name = "periodCode", value = "期间"),
         @ApiImplicitParam(id = "amount", name = "amount", value = "本次业务金额"),
-        @ApiImplicitParam(id = "strict", name = "strict", value = "严格模式1=拦截")
-    })
+        @ApiImplicitParam(id = "strict", name = "strict", value = "严格模式1=拦截")})
     @RequestMapping("/post/CreditControlController/checkCustomerCredit")
     public void checkCustomerCredit(InputObject inputObject, OutputObject outputObject) {
         creditControlService.checkCustomerCredit(inputObject, outputObject);

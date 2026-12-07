@@ -6,15 +6,14 @@ import com.skyeye.common.object.InputObject;
 import com.skyeye.common.object.OutputObject;
 import com.skyeye.common.util.CalculationUtil;
 import com.skyeye.common.util.mybatisplus.MybatisPlusUtil;
-import com.skyeye.exception.CustomException;
 import com.skyeye.finance.constants.IfsConstants;
+import com.skyeye.finance.credit.service.CustomerCreditService;
 import com.skyeye.finance.ledger.entity.SubjectBalance;
 import com.skyeye.finance.ledger.service.SubjectBalanceService;
 import com.skyeye.finance.report.service.CreditControlService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,13 +28,16 @@ public class CreditControlServiceImpl implements CreditControlService {
     @Autowired
     private SubjectBalanceService subjectBalanceService;
 
+    @Autowired
+    private CustomerCreditService customerCreditService;
+
     @Override
     public void checkCustomerCredit(InputObject inputObject, OutputObject outputObject) {
         Map<String, Object> params = inputObject.getParams();
-        String customerId = required(params, "customerId");
-        String setOfBooksId = params.get("setOfBooksId") == null ? null : params.get("setOfBooksId").toString();
-        String periodCode = params.get("periodCode") == null ? null : params.get("periodCode").toString();
-        String amount = params.get("amount") == null ? "0" : params.get("amount").toString();
+        String customerId = params.get("customerId").toString();
+        String setOfBooksId = params.get("setOfBooksId").toString();
+        String periodCode = params.get("periodCode").toString();
+        String amount = params.get("amount").toString();
 
         // 只汇总应收账款 1122（客户辅助），与往来账龄口径一致；贷方大于借方时余额为负，表示预收/多收，不拦截
         QueryWrapper<SubjectBalance> qw = new QueryWrapper<>();
@@ -55,28 +57,11 @@ public class CreditControlServiceImpl implements CreditControlService {
                 StrUtil.blankToDefault(b.getEndCredit(), "0"), IfsConstants.NUM_AFTER_DOT);
             arBalance = CalculationUtil.add(arBalance, net, IfsConstants.NUM_AFTER_DOT);
         }
-        boolean hasAr = CalculationUtil.compareTo(arBalance, "0", IfsConstants.NUM_AFTER_DOT, RoundingMode.HALF_UP) > 0;
-        boolean blocked = hasAr
-            && CalculationUtil.compareTo(amount, "0", IfsConstants.NUM_AFTER_DOT, RoundingMode.HALF_UP) > 0;
-
-        // 存在应收余额且本次业务金额>0 时返回 warning；strict=1 直接拦截
         boolean strict = "1".equals(String.valueOf(params.getOrDefault("strict", "0")));
         Map<String, Object> result = new HashMap<>();
         result.put("customerId", customerId);
-        result.put("arBalance", arBalance);
-        result.put("allowed", !strict || !hasAr);
-        result.put("message", blocked ? "客户存在应收账款余额，请关注信用风险" : "信用检查通过");
-        if (strict && hasAr) {
-            throw new CustomException("客户应收未清，禁止发货/下单，余额=" + arBalance);
-        }
+        customerCreditService.applyCheck(customerId, arBalance, amount, strict, result);
         outputObject.setBean(result);
     }
 
-    private String required(Map<String, Object> params, String key) {
-        Object v = params.get(key);
-        if (v == null || StrUtil.isBlank(v.toString())) {
-            throw new CustomException("缺少参数：" + key);
-        }
-        return v.toString();
-    }
 }
