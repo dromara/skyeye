@@ -85,7 +85,7 @@ public class AppWorkPageServiceImpl extends SkyeyeBusinessServiceImpl<AppWorkPag
 
     @Override
     protected void createPrepose(AppWorkPage entity) {
-        if (StrUtil.isNotEmpty(entity.getUrl())) {
+        if (StrUtil.isNotEmpty(entity.getUrl()) || StrUtil.isNotEmpty(entity.getPageId())) {
             entity.setType(MenuType.PAGE.getKey());
         } else {
             entity.setType(MenuType.FOLDER.getKey());
