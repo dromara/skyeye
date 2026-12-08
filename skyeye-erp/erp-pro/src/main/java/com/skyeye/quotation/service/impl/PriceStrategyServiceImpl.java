@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.skyeye.annotation.service.SkyeyeService;
 import com.skyeye.base.business.service.impl.SkyeyeBusinessServiceImpl;
 import com.skyeye.business.service.SkyeyeErpOrderItemService;
+import com.skyeye.common.constans.CommonConstants;
 import com.skyeye.common.entity.search.CommonPageInfo;
 import com.skyeye.common.enumeration.CorrespondentEnterEnum;
 import com.skyeye.common.enumeration.WhetherEnum;
@@ -99,7 +100,7 @@ public class PriceStrategyServiceImpl extends SkyeyeBusinessServiceImpl<PriceStr
             wrapper.eq(MybatisPlusUtil.toColumns(PriceStrategy::getMaterialId), StrUtil.blankToDefault(entity.getMaterialId(), ""));
             wrapper.eq(MybatisPlusUtil.toColumns(PriceStrategy::getNormsId), StrUtil.blankToDefault(entity.getNormsId(), ""));
             if (StrUtil.isNotBlank(entity.getId())) {
-                wrapper.ne(MybatisPlusUtil.toColumns(PriceStrategy::getId), entity.getId());
+                wrapper.ne(CommonConstants.ID, entity.getId());
             }
             if (count(wrapper) > 0) {
                 throw new CustomException("同一客户和商品已有一条生效策略");
