@@ -12,6 +12,7 @@ import com.skyeye.common.object.InputObject;
 import com.skyeye.common.object.OutputObject;
 import com.skyeye.eve.entity.search.SearchMation;
 import com.skyeye.eve.service.SearchConfigService;
+import com.skyeye.eve.service.SearchSchemeService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,6 +32,9 @@ public class SearchConfigController {
     @Autowired
     private SearchConfigService searchConfigService;
 
+    @Autowired
+    private SearchSchemeService searchSchemeService;
+
     @ApiOperation(id = "querySearchParamsConfigToHtml", value = "根据urlId以及appId获取高级查询的参数配置信息----用于前台使用", method = "POST", allUse = "0")
     @ApiImplicitParams({
         @ApiImplicitParam(id = "urlId", name = "urlId", value = "接口的urlId", required = "required"),
@@ -47,6 +51,27 @@ public class SearchConfigController {
     @RequestMapping("/post/SearchConfigController/querySearchParamsConfig")
     public void querySearchParamsConfig(InputObject inputObject, OutputObject outputObject) {
         searchConfigService.querySearchParamsConfig(inputObject, outputObject);
+    }
+
+    @ApiOperation(id = "queryUserSearchScheme", value = "获取当前用户在指定接口上保存的筛选方案", method = "POST", allUse = "2")
+    @ApiImplicitParams({
+        @ApiImplicitParam(id = "urlId", name = "urlId", value = "接口的urlId", required = "required"),
+        @ApiImplicitParam(id = "appId", name = "appId", value = "微服务的APPID，不传时按该接口的高级搜索配置确定"),
+        @ApiImplicitParam(id = "pageKey", name = "pageKey", value = "同一接口多张表时的区分键")})
+    @RequestMapping("/post/SearchConfigController/queryUserSearchScheme")
+    public void queryUserSearchScheme(InputObject inputObject, OutputObject outputObject) {
+        searchSchemeService.queryUserSearchScheme(inputObject, outputObject);
+    }
+
+    @ApiOperation(id = "saveUserSearchScheme", value = "保存当前用户在指定接口上的筛选方案", method = "POST", allUse = "2")
+    @ApiImplicitParams({
+        @ApiImplicitParam(id = "urlId", name = "urlId", value = "接口的urlId", required = "required"),
+        @ApiImplicitParam(id = "appId", name = "appId", value = "微服务的APPID，不传时按该接口的高级搜索配置确定"),
+        @ApiImplicitParam(id = "pageKey", name = "pageKey", value = "同一接口多张表时的区分键"),
+        @ApiImplicitParam(id = "paramsConfig", name = "paramsConfig", value = "筛选方案JSON", required = "required")})
+    @RequestMapping("/post/SearchConfigController/saveUserSearchScheme")
+    public void saveUserSearchScheme(InputObject inputObject, OutputObject outputObject) {
+        searchSchemeService.saveUserSearchScheme(inputObject, outputObject);
     }
 
     @ApiOperation(id = "writeSearchConfigMation", value = "新增/编辑高级查询配置", method = "POST", allUse = "1")
