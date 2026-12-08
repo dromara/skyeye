@@ -40,6 +40,14 @@ public class ProProjectController {
         proProjectService.queryProProjectList(inputObject, outputObject);
     }
 
+    @ApiOperation(id = "queryUsableProjectListByHolderId", value = "根据客户id/供应商id查询可用项目", method = "POST", allUse = "2")
+    @ApiImplicitParams({
+        @ApiImplicitParam(id = "holderId", name = "holderId", value = "客户id")})
+    @RequestMapping("/post/ProProjectController/queryUsableProjectListByHolderId")
+    public void queryUsableProjectListByHolderId(InputObject inputObject, OutputObject outputObject) {
+        proProjectService.queryUsableProjectListByHolderId(inputObject, outputObject);
+    }
+
     @ApiOperation(id = "writeProject", value = "新增/编辑项目信息", method = "POST", allUse = "1")
     @ApiImplicitParams(classBean = Project.class)
     @RequestMapping("/post/ProProjectController/writeProject")

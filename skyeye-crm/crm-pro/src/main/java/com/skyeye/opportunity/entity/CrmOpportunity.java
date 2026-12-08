@@ -13,6 +13,7 @@ import com.skyeye.annotation.api.ApiModelProperty;
 import com.skyeye.annotation.api.Property;
 import com.skyeye.annotation.cache.RedisCacheField;
 import com.skyeye.annotation.unique.UniqueField;
+import com.skyeye.common.constans.CacheConstants;
 import com.skyeye.common.constans.RedisConstants;
 import com.skyeye.common.entity.features.SkyeyeFlowable;
 import lombok.Data;
@@ -30,7 +31,7 @@ import java.util.Map;
  */
 @Data
 @UniqueField(value = {"objectId", "title"})
-@RedisCacheField(name = "crm:opportunity", cacheTime = RedisConstants.TOW_MONTH_SECONDS)
+@RedisCacheField(name = CacheConstants.CRM_OPPORTUNITY_CACHE_KEY, cacheTime = RedisConstants.TOW_MONTH_SECONDS)
 @TableName(value = "crm_opportunity", autoResultMap = true)
 @ApiModel("商机实体类")
 public class CrmOpportunity extends SkyeyeFlowable {

@@ -37,6 +37,7 @@ import com.skyeye.production.service.ProductionPlanService;
 import com.skyeye.purchase.classenum.PurchaseOrderFromType;
 import com.skyeye.purchase.entity.PurchaseOrder;
 import com.skyeye.purchase.service.PurchaseOrderService;
+import com.skyeye.quotation.service.QuotationService;
 import com.skyeye.rest.ifs.credit.service.IfsCreditControlService;
 import com.skyeye.seal.classenum.SalesExchangesFromType;
 import com.skyeye.seal.classenum.SalesOrderPurchaseState;
@@ -54,6 +55,7 @@ import com.skyeye.seal.service.SalesOutLetService;
 import com.skyeye.seal.service.SalesReturnsService;
 import com.skyeye.util.ErpOrderUtil;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -83,6 +85,10 @@ public class SalesOrderServiceImpl extends SkyeyeErpOrderServiceImpl<SalesOrderD
 
     @Autowired
     private IContractService iContractService;
+
+    @Autowired
+    @Lazy
+    private QuotationService quotationService;
 
     @Autowired
     private ProductionPlanService productionPlanService;
@@ -181,8 +187,15 @@ public class SalesOrderServiceImpl extends SkyeyeErpOrderServiceImpl<SalesOrderD
     @Override
     public List<Map<String, Object>> queryPageDataList(InputObject inputObject) {
         List<Map<String, Object>> beans = super.queryPageDataList(inputObject);
-        iContractService.setMationForMap(beans, "fromId", "fromMation");
+        iContractService.setMationForMap(filterFromType(beans, SealOrderFromType.CUSTOMER_CONTRACT.getKey()), "fromId", "fromMation");
+        quotationService.setMationForMap(filterFromType(beans, SealOrderFromType.QUOTATION.getKey()), "fromId", "fromMation");
         return beans;
+    }
+
+    private List<Map<String, Object>> filterFromType(List<Map<String, Object>> beans, Integer fromTypeId) {
+        return beans.stream()
+            .filter(bean -> String.valueOf(fromTypeId).equals(String.valueOf(bean.get("fromTypeId"))))
+            .collect(Collectors.toList());
     }
 
     @Override

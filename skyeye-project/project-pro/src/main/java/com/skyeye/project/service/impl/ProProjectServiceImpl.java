@@ -109,6 +109,22 @@ public class ProProjectServiceImpl extends SkyeyeBusinessServiceImpl<ProProjectD
     }
 
     @Override
+    public void queryUsableProjectListByHolderId(InputObject inputObject, OutputObject outputObject) {
+        String holderId = inputObject.getParams().get("holderId").toString();
+        if (StrUtil.isEmpty(holderId)) {
+            return;
+        }
+        QueryWrapper<Project> queryWrapper = new QueryWrapper<>();
+        queryWrapper.eq(MybatisPlusUtil.toColumns(Project::getHolderId), holderId);
+        queryWrapper.in(MybatisPlusUtil.toColumns(Project::getState),
+            FlowableStateEnum.PASS.getKey(), ProjectStateEnum.EXECUTING.getKey());
+        queryWrapper.orderByDesc(MybatisPlusUtil.toColumns(Project::getCreateTime));
+        List<Project> projectList = list(queryWrapper);
+        outputObject.setBeans(projectList);
+        outputObject.settotal(projectList.size());
+    }
+
+    @Override
     public List<Map<String, Object>> queryPageDataList(InputObject inputObject) {
         List<Map<String, Object>> beans = super.queryPageDataList(inputObject);
 

@@ -24,4 +24,6 @@ public interface ProProjectService extends SkyeyeBusinessService<Project> {
     void perfectProjectById(InputObject inputObject, OutputObject outputObject);
 
     void queryProProjectList(InputObject inputObject, OutputObject outputObject);
+
+    void queryUsableProjectListByHolderId(InputObject inputObject, OutputObject outputObject);
 }

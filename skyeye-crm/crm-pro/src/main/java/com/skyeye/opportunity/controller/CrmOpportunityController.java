@@ -63,6 +63,14 @@ public class CrmOpportunityController {
         crmOpportunityService.queryCrmOpportunityListByObjectId(inputObject, outputObject);
     }
 
+    @ApiOperation(id = "queryCrmOpportunityListByIds", value = "根据id批量获取商机信息", method = "POST", allUse = "2")
+    @ApiImplicitParams({
+        @ApiImplicitParam(id = "ids", name = "ids", value = "主键id，多个用逗号隔开", required = "required")})
+    @RequestMapping("/post/CrmOpportunityController/queryCrmOpportunityListByIds")
+    public void queryCrmOpportunityListByIds(InputObject inputObject, OutputObject outputObject) {
+        crmOpportunityService.selectByIds(inputObject, outputObject);
+    }
+
     @ApiOperation(id = "opportunity013", value = "作废商机信息", method = "POST", allUse = "2")
     @ApiImplicitParams({
         @ApiImplicitParam(id = "id", name = "id", value = "主键id", required = "required")})

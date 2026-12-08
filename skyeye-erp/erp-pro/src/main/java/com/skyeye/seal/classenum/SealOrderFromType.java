@@ -22,7 +22,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public enum SealOrderFromType implements SkyeyeEnumClass {
 
-    CUSTOMER_CONTRACT(1, "客户合同", true, false);
+    CUSTOMER_CONTRACT(1, "客户合同", true, false),
+    QUOTATION(2, "销售报价", true, false);
 
     private Integer key;
 
