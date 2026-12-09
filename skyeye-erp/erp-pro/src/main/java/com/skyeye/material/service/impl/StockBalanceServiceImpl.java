@@ -27,8 +27,9 @@ import java.util.stream.Collectors;
 
 /**
  * 库存余额只查询，不另建余额表。
- * 分页按商品计：先取当前页商品 id，再查出这些商品下全部规格/仓库明细。
- * 现存 = INIT + ORDER（真实仓）；占用/在途 = 规格虚拟仓，不按仓库拆。
+ * 菜单入口分页与商品信息对齐：未删除商品都计入，无库存也展开规格（现存 0）。
+ * 仓库工作台仍按存放范围 / 启用商品筛。
+ * 现存 = INIT + ORDER；占用/在途 = 规格虚拟仓。
  */
 @Service
 public class StockBalanceServiceImpl implements StockBalanceService {
@@ -46,10 +47,11 @@ public class StockBalanceServiceImpl implements StockBalanceService {
     }
 
     private void queryBalance(CommonPageInfo pageInfo, OutputObject outputObject) {
-        // 仓库工作台把当前仓库放在 customParamsMap.depotId。菜单入口不传，才查全部仓库。
+        String depotId = pageInfo.getCustomParamsMapStr("depotId");
+        String scope = pageInfo.getCustomParamsMapStr("scope");
         Map<String, Object> query = new HashMap<>();
-        query.put("depotId", pageInfo.getCustomParamsMapStr("depotId"));
-        query.put("scope", pageInfo.getCustomParamsMapStr("scope"));
+        query.put("depotId", depotId);
+        query.put("scope", scope);
         query.put("keyword", StrUtil.trim(pageInfo.getKeyword()));
         query.put("typeId", pageInfo.getTypeId());
         query.put("deleteFlag", DeleteFlagEnum.NOT_DELETE.getKey());
@@ -63,7 +65,16 @@ public class StockBalanceServiceImpl implements StockBalanceService {
         if (tenantEnable) {
             query.put("tenantId", TenantContext.getTenantId());
         }
-        // 一页 N 个商品；total 也是商品数
+        // 菜单且未按预警筛：按全部未删除商品分页，与商品信息条数对齐
+        boolean workbench = StrUtil.isNotBlank(depotId)
+            && (StrUtil.equals("all", scope) || StrUtil.equals("depot", scope));
+        boolean pageAllMaterials = !workbench && StrUtil.isBlank(pageInfo.getTypeId());
+        if (pageAllMaterials) {
+            query.put("pageAllMaterials", true);
+        } else if (!workbench) {
+            // 菜单 + 预警筛选：展开零库存行再按预警状态聚商品
+            query.put("expandAllNorms", true);
+        }
         Page pages = PageHelper.startPage(pageInfo.getPage(), pageInfo.getLimit());
         List<Map<String, Object>> materials = materialNormsStockDao.queryStockBalanceMaterialIds(query);
         PageHelper.clearPage();
@@ -76,9 +87,9 @@ public class StockBalanceServiceImpl implements StockBalanceService {
             .map(row -> String.valueOf(row.get("materialId")))
             .filter(StrUtil::isNotBlank)
             .collect(Collectors.toList());
-        // 明细展开这些商品下全部启用规格；无库存的规格现存按 0
         query.put("materialIds", materialIds);
         query.put("expandAllNorms", true);
+        query.remove("pageAllMaterials");
         List<Map<String, Object>> rows = materialNormsStockDao.queryStockBalanceList(query);
         outputObject.setBeans(rows);
         outputObject.settotal(pages.getTotal());

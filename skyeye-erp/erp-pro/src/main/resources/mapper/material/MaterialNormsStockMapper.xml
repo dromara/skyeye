@@ -190,15 +190,18 @@
                     LEFT JOIN erp_depot d ON d.id = s.depot_id
                 <where>
                     b.delete_flag = #{deleteFlag}
-                    AND b.enabled = #{enabled}
-                    AND a.enabled = #{enabled}
+                    <!-- 菜单展开全部商品时与商品信息一致，不再要求启用；工作台筛商品仍要启用 -->
+                    <if test="expandAllNorms != true">
+                        AND b.enabled = #{enabled}
+                        AND a.enabled = #{enabled}
+                    </if>
                     <if test="expandAllNorms != true and depotId != null and depotId != ''">
                         AND s.depot_id = #{depotId}
                     </if>
-                    <if test="expandAllNorms != true and keyword != null and keyword != ''">
+                    <if test="keyword != null and keyword != ''">
                         AND (b.`name` LIKE CONCAT('%', #{keyword}, '%')
                             OR a.`name` LIKE CONCAT('%', #{keyword}, '%')
-                            OR d.`name` LIKE CONCAT('%', #{keyword}, '%'))
+                            OR IFNULL(d.`name`, '') LIKE CONCAT('%', #{keyword}, '%'))
                     </if>
                     <if test="tenantId != null and tenantId != ''">
                         AND a.tenant_id = #{tenantId} AND b.tenant_id = #{tenantId}
@@ -215,22 +218,67 @@
         </choose>
     </sql>
 
-    <!-- PageHelper 包这条：一页 N 个商品 -->
+    <!--
+      PageHelper 包这条：一页 N 个商品。
+      菜单入口与商品信息对齐：未删除商品都进余额（无库存也算），不再要求必须有库存流水。
+      仓库工作台 / 预警筛选仍走明细体聚合。
+    -->
     <select id="queryStockBalanceMaterialIds" resultType="java.util.Map">
-        SELECT
-            t.materialId,
-            t.materialName
-        FROM
-            (
-            <include refid="stockBalanceInnerSelect"/>
-            ) t
-        <where>
-            <if test="typeId != null and typeId != ''">
-                AND t.warnState = #{typeId}
-            </if>
-        </where>
-        GROUP BY t.materialId, t.materialName
-        ORDER BY t.materialName
+        <choose>
+            <when test="pageAllMaterials == true">
+                SELECT
+                    b.id materialId,
+                    b.`name` materialName
+                FROM
+                    erp_material b
+                <where>
+                    b.delete_flag = #{deleteFlag}
+                    <if test="keyword != null and keyword != ''">
+                        AND (
+                            b.`name` LIKE CONCAT('%', #{keyword}, '%')
+                            OR EXISTS (
+                                SELECT 1 FROM erp_material_norms a
+                                WHERE a.material_id = b.id
+                                    AND a.`name` LIKE CONCAT('%', #{keyword}, '%')
+                                    <if test="tenantId != null and tenantId != ''">AND a.tenant_id = #{tenantId}</if>
+                            )
+                            OR EXISTS (
+                                SELECT 1
+                                FROM erp_material_norms a
+                                INNER JOIN erp_material_norms_stock s ON s.norms_id = a.id
+                                    AND s.type IN (#{initType}, #{orderType})
+                                INNER JOIN erp_depot d ON d.id = s.depot_id
+                                WHERE a.material_id = b.id
+                                    AND d.`name` LIKE CONCAT('%', #{keyword}, '%')
+                                    <if test="tenantId != null and tenantId != ''">
+                                        AND a.tenant_id = #{tenantId} AND d.tenant_id = #{tenantId}
+                                    </if>
+                            )
+                        )
+                    </if>
+                    <if test="tenantId != null and tenantId != ''">
+                        AND b.tenant_id = #{tenantId}
+                    </if>
+                </where>
+                ORDER BY b.`name`
+            </when>
+            <otherwise>
+                SELECT
+                    t.materialId,
+                    t.materialName
+                FROM
+                    (
+                    <include refid="stockBalanceInnerSelect"/>
+                    ) t
+                <where>
+                    <if test="typeId != null and typeId != ''">
+                        AND t.warnState = #{typeId}
+                    </if>
+                </where>
+                GROUP BY t.materialId, t.materialName
+                ORDER BY t.materialName
+            </otherwise>
+        </choose>
     </select>
 
     <!-- 当前页商品下全部启用规格/仓库明细（expandAllNorms），不再分页 -->
