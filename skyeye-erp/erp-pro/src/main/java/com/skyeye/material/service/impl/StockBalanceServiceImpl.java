@@ -88,7 +88,10 @@ public class StockBalanceServiceImpl implements StockBalanceService {
             .filter(StrUtil::isNotBlank)
             .collect(Collectors.toList());
         query.put("materialIds", materialIds);
-        query.put("expandAllNorms", true);
+        // 仅看当前仓库：明细继续走存放商品过滤；其它入口展开本页商品全部规格（无库存现存=0）
+        if (!StrUtil.equals("depot", scope)) {
+            query.put("expandAllNorms", true);
+        }
         query.remove("pageAllMaterials");
         List<Map<String, Object>> rows = materialNormsStockDao.queryStockBalanceList(query);
         outputObject.setBeans(rows);

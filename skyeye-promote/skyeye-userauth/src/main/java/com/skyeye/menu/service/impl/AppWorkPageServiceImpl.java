@@ -149,6 +149,7 @@ public class AppWorkPageServiceImpl extends SkyeyeBusinessServiceImpl<AppWorkPag
         QueryWrapper<AppWorkPage> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq(MybatisPlusUtil.toColumns(AppWorkPage::getDesktopId), desktopId);
         queryWrapper.eq(MybatisPlusUtil.toColumns(AppWorkPage::getType), MenuType.FOLDER.getKey());
+        queryWrapper.orderByAsc(MybatisPlusUtil.toColumns(AppWorkPage::getOrderBy));
         List<AppWorkPage> appWorkPageMationList = list(queryWrapper);
         outputObject.setBeans(appWorkPageMationList);
         outputObject.settotal(appWorkPageMationList.size());

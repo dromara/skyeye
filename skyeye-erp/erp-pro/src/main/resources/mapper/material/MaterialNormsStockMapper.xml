@@ -110,8 +110,8 @@
                     <if test="tenantId != null and tenantId != ''">
                         AND a.tenant_id = #{tenantId} AND b.tenant_id = #{tenantId}
                     </if>
-                    <!-- 分页筛商品仍按存放范围；明细展开全部规格时不再用存放商品收窄 -->
-                    <if test="scope == 'depot' and expandAllNorms != true">
+                    <!-- 仅看当前仓库：商品分页与明细都按「存放商品」配置收窄，不展开未配置规格 -->
+                    <if test="scope == 'depot'">
                         AND (
                             EXISTS (
                                 SELECT 1 FROM erp_depot_goods_scope gs
