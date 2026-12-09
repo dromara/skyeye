@@ -26,6 +26,8 @@ import com.skyeye.common.object.OutputObject;
 import com.skyeye.common.tenant.context.TenantContext;
 import com.skyeye.common.util.mybatisplus.MybatisPlusUtil;
 import com.skyeye.depot.entity.Depot;
+import com.skyeye.depot.service.DepotGoodsScopeService;
+import com.skyeye.depot.service.DepotGoodsService;
 import com.skyeye.depot.service.ErpDepotService;
 import com.skyeye.exception.CustomException;
 import com.skyeye.material.classenum.MaterialShelvesState;
@@ -42,6 +44,7 @@ import org.springframework.stereotype.Service;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -76,6 +79,12 @@ public class MaterialServiceImpl extends SkyeyeBusinessServiceImpl<MaterialDao, 
 
     @Autowired
     private ErpDepotService erpDepotService;
+
+    @Autowired
+    private DepotGoodsService depotGoodsService;
+
+    @Autowired
+    private DepotGoodsScopeService depotGoodsScopeService;
 
     @Autowired
     private BrandService brandService;
@@ -285,7 +294,7 @@ public class MaterialServiceImpl extends SkyeyeBusinessServiceImpl<MaterialDao, 
         MaterialChooseQueryDo queryDo = inputObject.getParams(MaterialChooseQueryDo.class);
         QueryWrapper<Material> queryWrapper = super.getQueryWrapper(queryDo);
         queryWrapper.eq(MybatisPlusUtil.toColumns(Material::getEnabled), EnableEnum.ENABLE_USING.getKey());
-        queryMaterialList(outputObject, queryWrapper, queryDo);
+        queryMaterialList(outputObject, queryWrapper, queryDo, null);
     }
 
     /**
@@ -316,10 +325,22 @@ public class MaterialServiceImpl extends SkyeyeBusinessServiceImpl<MaterialDao, 
     public void queryMaterialReserveList(InputObject inputObject, OutputObject outputObject) {
         MaterialChooseQueryDo queryDo = inputObject.getParams(MaterialChooseQueryDo.class);
         QueryWrapper<Material> queryWrapper = super.getQueryWrapper(queryDo);
-        queryMaterialList(outputObject, queryWrapper, queryDo);
+        // 仅看当前仓库：按存放商品配置。全部商品且自动加入时不过滤；否则只留已配置的规格。
+        Set<String> normsLimit = null;
+        if (StrUtil.equals("depot", queryDo.getCustomParamsMapStr("scope")) && StrUtil.isNotBlank(queryDo.getDepotId())) {
+            queryWrapper.apply(
+                "(EXISTS (SELECT 1 FROM erp_depot_goods_scope gs WHERE gs.depot_id = {0} AND gs.scope_type = 2)"
+                    + " OR EXISTS (SELECT 1 FROM erp_depot_goods dg WHERE dg.depot_id = {0} AND dg.material_id = erp_material.id))",
+                queryDo.getDepotId());
+            // 全部商品不过滤规格；指定规格只留配置过的
+            if (!depotGoodsScopeService.isAllScope(queryDo.getDepotId())) {
+                normsLimit = depotGoodsService.queryNormsIds(queryDo.getDepotId());
+            }
+        }
+        queryMaterialList(outputObject, queryWrapper, queryDo, normsLimit);
     }
 
-    private void queryMaterialList(OutputObject outputObject, QueryWrapper<Material> queryWrapper, MaterialChooseQueryDo queryDo) {
+    private void queryMaterialList(OutputObject outputObject, QueryWrapper<Material> queryWrapper, MaterialChooseQueryDo queryDo, Set<String> normsLimit) {
         Page pages = PageHelper.startPage(queryDo.getPage(), queryDo.getLimit());
         if (StrUtil.isNotBlank(queryDo.getCategoryId())) {
             queryWrapper.eq(MybatisPlusUtil.toColumns(Material::getCategoryId), queryDo.getCategoryId());
@@ -331,7 +352,11 @@ public class MaterialServiceImpl extends SkyeyeBusinessServiceImpl<MaterialDao, 
         Map<String, List<MaterialNorms>> materialNormsMap = materialNormsService.queryMaterialNormsList(queryDo.getDepotId(),
             materialIdList.toArray(new String[]{}));
         for (Material bean : beans) {
-            bean.setMaterialNorms(materialNormsMap.get(bean.getId()));
+            List<MaterialNorms> norms = materialNormsMap.get(bean.getId());
+            if (normsLimit != null && CollectionUtil.isNotEmpty(norms)) {
+                norms = norms.stream().filter(item -> normsLimit.contains(item.getId())).collect(Collectors.toList());
+            }
+            bean.setMaterialNorms(norms);
         }
         iSysDictDataService.setDataMation(beans, Material::getCategoryId);
         outputObject.setBeans(beans);

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
 <mapper namespace="com.skyeye.material.dao.MaterialNormsStockDao">
 
@@ -35,6 +35,177 @@
             </foreach>
         </where>
         GROUP BY a.norms_id, a.depot_id
+    </select>
+
+    <!--
+      和库存预警 material017 一样：先按规格、仓库筛出当前页，再由 PageHelper 分页。
+      现存 = 初始库存(INIT) + 单据库存(ORDER)，对齐 depotTock.allStock。
+      占用、在途记在规格的虚拟仓库上，按规格汇总，不按仓库拆。
+    -->
+    <select id="queryStockBalanceList" resultType="java.util.Map">
+        SELECT
+            *
+        FROM
+            (
+            <choose>
+                <!-- 工作台：查看所有商品，或仅看当前仓库（再按存放商品配置收窄）。没有库存记录的现存按 0。安全库存优先仓库覆盖。 -->
+                <when test="(scope == 'all' or scope == 'depot') and depotId != null and depotId != ''">
+                    SELECT
+                        a.id normsId,
+                        b.id materialId,
+                        b.`name` materialName,
+                        a.`name` normsName,
+                        #{depotId} depotId,
+                        d.`name` depotName,
+                        IFNULL(s.initStock, 0) initStock,
+                        IFNULL(s.orderStock, 0) orderStock,
+                        IFNULL(s.stock, 0) stock,
+                        <!-- 本仓库 erp_depot_goods.safety_tock > 商品规格 safety_tock -->
+                        IFNULL((
+                            SELECT dg.safety_tock FROM erp_depot_goods dg
+                            WHERE dg.norms_id = a.id AND dg.depot_id = #{depotId}
+                            <if test="tenantId != null and tenantId != ''">AND dg.tenant_id = #{tenantId}</if>
+                            LIMIT 1
+                        ), IFNULL(a.safety_tock, 0)) safetyStock,
+                        <!-- 占用/在途：规格虚拟仓，销售/采购订单无仓库，不按仓库拆 -->
+                        IFNULL((SELECT SUM(oc.stock + 0)
+                            FROM erp_material_norms_stock oc
+                            WHERE oc.norms_id = a.id AND oc.type = #{allocatedType}), 0) occupiedStock,
+                        IFNULL((SELECT SUM(tr.stock + 0)
+                            FROM erp_material_norms_stock tr
+                            WHERE tr.norms_id = a.id AND tr.type = #{inTransitType}), 0) inTransitStock,
+                        CASE
+                            WHEN IFNULL((
+                                SELECT dg.safety_tock FROM erp_depot_goods dg
+                                WHERE dg.norms_id = a.id AND dg.depot_id = #{depotId}
+                                <if test="tenantId != null and tenantId != ''">AND dg.tenant_id = #{tenantId}</if>
+                                LIMIT 1
+                            ), IFNULL(a.safety_tock, 0)) + 0 &gt; 0
+                                AND IFNULL((
+                                    SELECT dg.safety_tock FROM erp_depot_goods dg
+                                    WHERE dg.norms_id = a.id AND dg.depot_id = #{depotId}
+                                    <if test="tenantId != null and tenantId != ''">AND dg.tenant_id = #{tenantId}</if>
+                                    LIMIT 1
+                                ), IFNULL(a.safety_tock, 0)) + 0 &gt; IFNULL(s.stock, 0)
+                            THEN #{shortageState}
+                            ELSE #{normalState}
+                        END warnState
+                    FROM
+                        erp_material_norms a
+                        INNER JOIN erp_material b ON a.material_id = b.id
+                        LEFT JOIN erp_depot d ON d.id = #{depotId}
+                        LEFT JOIN (
+                            SELECT
+                                norms_id,
+                                SUM(CASE WHEN type = #{initType} THEN stock + 0 ELSE 0 END) initStock,
+                                SUM(CASE WHEN type = #{orderType} THEN stock + 0 ELSE 0 END) orderStock,
+                                SUM(CASE WHEN type IN (#{initType}, #{orderType}) THEN stock + 0 ELSE 0 END) stock
+                            FROM erp_material_norms_stock
+                            WHERE depot_id = #{depotId}
+                                AND type IN (#{initType}, #{orderType})
+                            GROUP BY norms_id
+                        ) s ON s.norms_id = a.id
+                    <where>
+                        b.delete_flag = #{deleteFlag}
+                        AND b.enabled = #{enabled}
+                        AND a.enabled = #{enabled}
+                        <if test="keyword != null and keyword != ''">
+                            AND (b.`name` LIKE CONCAT('%', #{keyword}, '%')
+                                OR a.`name` LIKE CONCAT('%', #{keyword}, '%')
+                                OR d.`name` LIKE CONCAT('%', #{keyword}, '%'))
+                        </if>
+                        <if test="tenantId != null and tenantId != ''">
+                            AND a.tenant_id = #{tenantId} AND b.tenant_id = #{tenantId}
+                        </if>
+                        <if test="scope == 'depot'">
+                            AND (
+                                EXISTS (
+                                    SELECT 1 FROM erp_depot_goods_scope gs
+                                    WHERE gs.depot_id = #{depotId} AND gs.scope_type = 2
+                                    <if test="tenantId != null and tenantId != ''">AND gs.tenant_id = #{tenantId}</if>
+                                )
+                                OR EXISTS (
+                                    SELECT 1 FROM erp_depot_goods dg
+                                    WHERE dg.depot_id = #{depotId} AND dg.norms_id = a.id
+                                    <if test="tenantId != null and tenantId != ''">AND dg.tenant_id = #{tenantId}</if>
+                                )
+                            )
+                        </if>
+                    </where>
+                </when>
+                <!-- 默认只列出真实仓库里已有初始/单据库存的规格。菜单不传仓库时，按仓库拆行。 -->
+                <otherwise>
+                    SELECT
+                        a.id normsId,
+                        b.id materialId,
+                        b.`name` materialName,
+                        a.`name` normsName,
+                        s.depot_id depotId,
+                        d.`name` depotName,
+                        IFNULL(SUM(CASE WHEN s.type = #{initType} THEN s.stock + 0 ELSE 0 END), 0) initStock,
+                        IFNULL(SUM(CASE WHEN s.type = #{orderType} THEN s.stock + 0 ELSE 0 END), 0) orderStock,
+                        IFNULL(SUM(CASE WHEN s.type IN (#{initType}, #{orderType}) THEN s.stock + 0 ELSE 0 END), 0) stock,
+                        IFNULL((
+                            SELECT dg.safety_tock FROM erp_depot_goods dg
+                            WHERE dg.norms_id = a.id AND dg.depot_id = s.depot_id
+                            <if test="tenantId != null and tenantId != ''">AND dg.tenant_id = #{tenantId}</if>
+                            LIMIT 1
+                        ), IFNULL(a.safety_tock, 0)) safetyStock,
+                        <!-- 占用/在途：规格虚拟仓，不按仓库拆；多仓库同行数字相同勿按行相加 -->
+                        IFNULL((SELECT SUM(oc.stock + 0)
+                            FROM erp_material_norms_stock oc
+                            WHERE oc.norms_id = a.id AND oc.type = #{allocatedType}), 0) occupiedStock,
+                        IFNULL((SELECT SUM(tr.stock + 0)
+                            FROM erp_material_norms_stock tr
+                            WHERE tr.norms_id = a.id AND tr.type = #{inTransitType}), 0) inTransitStock,
+                        CASE
+                            WHEN IFNULL((
+                                SELECT dg.safety_tock FROM erp_depot_goods dg
+                                WHERE dg.norms_id = a.id AND dg.depot_id = s.depot_id
+                                <if test="tenantId != null and tenantId != ''">AND dg.tenant_id = #{tenantId}</if>
+                                LIMIT 1
+                            ), IFNULL(a.safety_tock, 0)) + 0 &gt; 0
+                                AND IFNULL((
+                                    SELECT dg.safety_tock FROM erp_depot_goods dg
+                                    WHERE dg.norms_id = a.id AND dg.depot_id = s.depot_id
+                                    <if test="tenantId != null and tenantId != ''">AND dg.tenant_id = #{tenantId}</if>
+                                    LIMIT 1
+                                ), IFNULL(a.safety_tock, 0)) + 0 &gt; IFNULL(SUM(CASE WHEN s.type IN (#{initType}, #{orderType}) THEN s.stock + 0 ELSE 0 END), 0)
+                            THEN #{shortageState}
+                            ELSE #{normalState}
+                        END warnState
+                    FROM
+                        erp_material_norms a
+                        INNER JOIN erp_material b ON a.material_id = b.id
+                        INNER JOIN erp_material_norms_stock s ON s.norms_id = a.id
+                            AND s.type IN (#{initType}, #{orderType})
+                        LEFT JOIN erp_depot d ON d.id = s.depot_id
+                    <where>
+                        b.delete_flag = #{deleteFlag}
+                        AND b.enabled = #{enabled}
+                        AND a.enabled = #{enabled}
+                        <if test="depotId != null and depotId != ''">
+                            AND s.depot_id = #{depotId}
+                        </if>
+                        <if test="keyword != null and keyword != ''">
+                            AND (b.`name` LIKE CONCAT('%', #{keyword}, '%')
+                                OR a.`name` LIKE CONCAT('%', #{keyword}, '%')
+                                OR d.`name` LIKE CONCAT('%', #{keyword}, '%'))
+                        </if>
+                        <if test="tenantId != null and tenantId != ''">
+                            AND a.tenant_id = #{tenantId} AND b.tenant_id = #{tenantId}
+                        </if>
+                    </where>
+                    GROUP BY a.id, b.id, b.`name`, a.`name`, a.safety_tock, s.depot_id, d.`name`
+                </otherwise>
+            </choose>
+            ) t
+        <where>
+            <if test="typeId != null and typeId != ''">
+                AND t.warnState = #{typeId}
+            </if>
+        </where>
+        ORDER BY t.materialName, t.normsName, t.depotName
     </select>
 
     <!-- 一次 UPDATE 覆盖多仓库存，避免循环内逐条 update -->
@@ -74,5 +245,4 @@
             </if>
         </where>
     </select>
-
 </mapper>

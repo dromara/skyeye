@@ -64,4 +64,10 @@ public interface MaterialNormsService extends SkyeyeBusinessService<MaterialNorm
      * 获取所有启用规格列表（所属商品须启用且未删除，无入参）
      */
     void queryAllNormsList(InputObject inputObject, OutputObject outputObject);
+
+    /**
+     * 按启用商品分页，带回这些商品下的全部启用规格。
+     * outputObject.total 为商品数。
+     */
+    List<MaterialNorms> queryEnabledNormsByMaterialPage(Integer page, Integer limit, OutputObject outputObject);
 }

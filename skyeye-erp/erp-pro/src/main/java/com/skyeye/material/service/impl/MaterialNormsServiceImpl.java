@@ -7,6 +7,8 @@ package com.skyeye.material.service.impl;
 import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.github.pagehelper.Page;
+import com.github.pagehelper.PageHelper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.github.yulichang.toolkit.JoinWrappers;
@@ -401,21 +403,61 @@ public class MaterialNormsServiceImpl extends SkyeyeBusinessServiceImpl<Material
     @Override
     @IgnoreTenant
     public void queryAllNormsList(InputObject inputObject, OutputObject outputObject) {
+        List<MaterialNorms> materialNormsList = skyeyeBaseMapper.selectJoinList(MaterialNorms.class,
+            enabledNormsJoin().selectAll(MaterialNorms.class).orderByAsc(MaterialNorms::getOrderBy));
+        outputObject.setBeans(materialNormsList);
+        outputObject.settotal(materialNormsList.size());
+    }
+
+    /**
+     * 按商品分页：先 groupBy 商品，再查本页商品下的全部启用规格。
+     */
+    @Override
+    @IgnoreTenant
+    public List<MaterialNorms> queryEnabledNormsByMaterialPage(Integer page, Integer limit, OutputObject outputObject) {
+        Page pages = PageHelper.startPage(page, limit);
+        MPJLambdaWrapper<MaterialNorms> materialWrapper = enabledNormsJoin()
+            .select(MaterialNorms::getMaterialId)
+            .groupBy(MaterialNorms::getMaterialId)
+            .orderByAsc(MaterialNorms::getMaterialId);
+        List<MaterialNorms> materialRows = skyeyeBaseMapper.selectJoinList(MaterialNorms.class, materialWrapper);
+        long total = pages.getTotal();
+        if (CollectionUtil.isEmpty(materialRows)) {
+            outputObject.settotal(total);
+            return new ArrayList<>();
+        }
+        List<String> materialIds = materialRows.stream()
+            .map(MaterialNorms::getMaterialId)
+            .filter(StrUtil::isNotBlank)
+            .collect(Collectors.toList());
+        PageHelper.clearPage();
+        List<MaterialNorms> normsList = skyeyeBaseMapper.selectJoinList(MaterialNorms.class,
+            enabledNormsJoin()
+                .selectAll(MaterialNorms.class)
+                .in(MaterialNorms::getMaterialId, materialIds)
+                .orderByAsc(MaterialNorms::getOrderBy));
+        Map<String, List<MaterialNorms>> normsMap = normsList.stream()
+            .collect(Collectors.groupingBy(MaterialNorms::getMaterialId, LinkedHashMap::new, Collectors.toList()));
+        List<MaterialNorms> ordered = new ArrayList<>();
+        for (String materialId : materialIds) {
+            ordered.addAll(normsMap.getOrDefault(materialId, new ArrayList<>()));
+        }
+        outputObject.settotal(total);
+        return ordered;
+    }
+
+    private MPJLambdaWrapper<MaterialNorms> enabledNormsJoin() {
         MPJLambdaWrapper<MaterialNorms> wrapper = JoinWrappers.lambda("norms", MaterialNorms.class)
-            .selectAll(MaterialNorms.class)
             .innerJoin(Material.class, "ma", Material::getId, MaterialNorms::getMaterialId)
             .eq(MaterialNorms::getEnabled, EnableEnum.ENABLE_USING.getKey())
             .eq(Material::getEnabled, EnableEnum.ENABLE_USING.getKey())
-            .eq(Material::getDeleteFlag, DeleteFlagEnum.NOT_DELETE.getKey())
-            .orderByAsc(MaterialNorms::getOrderBy);
+            .eq(Material::getDeleteFlag, DeleteFlagEnum.NOT_DELETE.getKey());
         if (tenantEnable) {
             String tenantId = TenantContext.getTenantId();
             wrapper.eq("norms." + CommonConstants.TENANT_ID_FIELD, tenantId);
             wrapper.eq("ma." + CommonConstants.TENANT_ID_FIELD, tenantId);
         }
-        List<MaterialNorms> materialNormsList = skyeyeBaseMapper.selectJoinList(MaterialNorms.class, wrapper);
-        outputObject.setBeans(materialNormsList);
-        outputObject.settotal(materialNormsList.size());
+        return wrapper;
     }
 
     @Override

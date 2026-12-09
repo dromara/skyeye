@@ -4,6 +4,7 @@
 
 package com.skyeye.material.dao;
 
+import com.skyeye.annotation.tenant.IgnoreTenant;
 import com.skyeye.eve.dao.SkyeyeBaseMapper;
 import com.skyeye.material.entity.MaterialNormsStock;
 import org.apache.ibatis.annotations.Param;
@@ -56,5 +57,12 @@ public interface MaterialNormsStockDao extends SkyeyeBaseMapper<MaterialNormsSto
      * @return
      */
     List<MaterialNormsStock> queryNormsStockByNormsId(@Param("normsIds") List<String> normsIds, @Param("depotId") String depotId, @Param("type") Integer type);
+
+    /**
+     * 按商品规格和真实仓库分页查询现存，并带出该规格的占用、在途。
+     * 分页由 PageHelper 包在这条 SQL 外面，不能先查全表再截取。
+     */
+    @IgnoreTenant
+    List<Map<String, Object>> queryStockBalanceList(Map<String, Object> query);
 
 }

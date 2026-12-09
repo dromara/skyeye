@@ -15,11 +15,26 @@
 				b.unit,
 				b.`type`,
 				b.from_type fromType,
-				a.safety_tock safetyTock,
+				<!-- 有仓库：优先本仓库存放商品里的安全库存，否则用商品规格默认值 -->
+				<choose>
+					<when test="depotId != null and depotId != ''">
+						IFNULL((
+							SELECT dg.safety_tock FROM erp_depot_goods dg
+							WHERE dg.norms_id = a.id AND dg.depot_id = #{depotId}
+							<if test="tenantId != '' and tenantId != null">AND dg.tenant_id = #{tenantId}</if>
+							LIMIT 1
+						), a.safety_tock) safetyTock,
+					</when>
+					<otherwise>
+						a.safety_tock safetyTock,
+					</otherwise>
+				</choose>
 				a.name normsName,
+				<!-- 当前库存 = 初始库存 + 单据库存，不含占用/在途虚拟仓 -->
 				IFNULL((SELECT SUM(it.stock)
 				FROM erp_material_norms_stock it
 				WHERE it.norms_id = a.id
+					AND it.type IN (1, 2)
 				<if test="depotId != null and depotId != ''">
 					AND it.depot_id = #{depotId}
 				</if>
@@ -40,6 +55,21 @@
 				</if>
 				<if test="tenantId != '' and tenantId != null">
 					AND a.tenant_id = #{tenantId} AND b.tenant_id = #{tenantId}
+				</if>
+				<!-- scope=depot：按仓库存放商品配置。全部商品则不过滤；指定规格只留已配置的。 -->
+				<if test="customParamsMap != null and customParamsMap.scope == 'depot' and depotId != null and depotId != ''">
+					AND (
+						EXISTS (
+							SELECT 1 FROM erp_depot_goods_scope gs
+							WHERE gs.depot_id = #{depotId} AND gs.scope_type = 2
+							<if test="tenantId != '' and tenantId != null">AND gs.tenant_id = #{tenantId}</if>
+						)
+						OR EXISTS (
+							SELECT 1 FROM erp_depot_goods dg
+							WHERE dg.depot_id = #{depotId} AND dg.norms_id = a.id
+							<if test="tenantId != '' and tenantId != null">AND dg.tenant_id = #{tenantId}</if>
+						)
+					)
 				</if>
 			</where>
 	        ORDER BY b.create_time DESC) a
