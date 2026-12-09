@@ -1,5 +1,6 @@
 package com.skyeye.material.service.impl;
 
+import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.StrUtil;
 import com.github.pagehelper.Page;
 import com.github.pagehelper.PageHelper;
@@ -18,14 +19,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
- * 库存余额只查询，不另建余额表，分页方式和库存预警 material017 一样。
- * 现存 = 初始库存(INIT) + 单据库存(ORDER)，落在真实仓库上。
- * 占用/在途落在规格虚拟仓（已分配量/在途物料），销售/采购订单本身无仓库，按规格汇总、不按仓库拆。
+ * 库存余额只查询，不另建余额表。
+ * 分页按商品计：先取当前页商品 id，再查出这些商品下全部规格/仓库明细。
+ * 现存 = INIT + ORDER（真实仓）；占用/在途 = 规格虚拟仓，不按仓库拆。
  */
 @Service
 public class StockBalanceServiceImpl implements StockBalanceService {
@@ -51,7 +54,6 @@ public class StockBalanceServiceImpl implements StockBalanceService {
         query.put("typeId", pageInfo.getTypeId());
         query.put("deleteFlag", DeleteFlagEnum.NOT_DELETE.getKey());
         query.put("enabled", EnableEnum.ENABLE_USING.getKey());
-        // 现存按真实仓；占用/在途读规格虚拟仓，订单无仓库不能挂到某一仓
         query.put("initType", MaterialNormsStockType.INIT_STOCK.getKey());
         query.put("orderType", MaterialNormsStockType.ORDER_STOCK.getKey());
         query.put("allocatedType", MaterialNormsStockType.ALLOCATED_STOCK.getKey());
@@ -61,8 +63,22 @@ public class StockBalanceServiceImpl implements StockBalanceService {
         if (tenantEnable) {
             query.put("tenantId", TenantContext.getTenantId());
         }
-        // PageHelper 包住下一条 SQL，数据库里就只取当前页
+        // 一页 N 个商品；total 也是商品数
         Page pages = PageHelper.startPage(pageInfo.getPage(), pageInfo.getLimit());
+        List<Map<String, Object>> materials = materialNormsStockDao.queryStockBalanceMaterialIds(query);
+        PageHelper.clearPage();
+        if (CollectionUtil.isEmpty(materials)) {
+            outputObject.setBeans(Collections.emptyList());
+            outputObject.settotal(pages.getTotal());
+            return;
+        }
+        List<String> materialIds = materials.stream()
+            .map(row -> String.valueOf(row.get("materialId")))
+            .filter(StrUtil::isNotBlank)
+            .collect(Collectors.toList());
+        // 明细展开这些商品下全部启用规格；无库存的规格现存按 0
+        query.put("materialIds", materialIds);
+        query.put("expandAllNorms", true);
         List<Map<String, Object>> rows = materialNormsStockDao.queryStockBalanceList(query);
         outputObject.setBeans(rows);
         outputObject.settotal(pages.getTotal());

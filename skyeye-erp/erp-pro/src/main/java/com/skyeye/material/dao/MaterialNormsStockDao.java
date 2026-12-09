@@ -59,8 +59,13 @@ public interface MaterialNormsStockDao extends SkyeyeBaseMapper<MaterialNormsSto
     List<MaterialNormsStock> queryNormsStockByNormsId(@Param("normsIds") List<String> normsIds, @Param("depotId") String depotId, @Param("type") Integer type);
 
     /**
-     * 按商品规格和真实仓库分页查询现存，并带出该规格的占用、在途。
-     * 分页由 PageHelper 包在这条 SQL 外面，不能先查全表再截取。
+     * 库存余额按商品分页：先查出当前页商品 id（PageHelper 包这条）。
+     */
+    @IgnoreTenant
+    List<Map<String, Object>> queryStockBalanceMaterialIds(Map<String, Object> query);
+
+    /**
+     * 按 materialIds 查出这些商品下的规格/仓库明细（含占用、在途），不再分页。
      */
     @IgnoreTenant
     List<Map<String, Object>> queryStockBalanceList(Map<String, Object> query);
