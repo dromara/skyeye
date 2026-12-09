@@ -19,4 +19,9 @@ public class IfsCreditControlServiceImpl extends IServiceImpl implements IfsCred
     public Map<String, Object> checkCustomerCredit(Map<String, Object> map) {
         return ExecuteFeignClient.get(() -> iFsCreditControlRest.checkCustomerCredit(map)).getBean();
     }
+
+    @Override
+    public Map<String, Object> changeCustomerCreditFreeze(Map<String, Object> map) {
+        return ExecuteFeignClient.get(() -> iFsCreditControlRest.changeCustomerCreditFreeze(map)).getBean();
+    }
 }

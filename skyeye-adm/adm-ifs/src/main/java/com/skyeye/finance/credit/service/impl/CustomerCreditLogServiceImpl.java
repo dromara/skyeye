@@ -7,6 +7,9 @@ import com.skyeye.base.business.service.impl.SkyeyeBusinessServiceImpl;
 import com.skyeye.common.entity.search.CommonPageInfo;
 import com.skyeye.common.object.InputObject;
 import com.skyeye.common.util.mybatisplus.MybatisPlusUtil;
+import com.skyeye.common.util.CalculationUtil;
+import com.skyeye.finance.constants.IfsConstants;
+import com.skyeye.finance.credit.classenum.CreditChangeType;
 import com.skyeye.finance.credit.dao.CustomerCreditLogDao;
 import com.skyeye.finance.credit.entity.CustomerCreditLog;
 import com.skyeye.finance.credit.service.CustomerCreditLogService;
@@ -39,5 +42,27 @@ public class CustomerCreditLogServiceImpl extends SkyeyeBusinessServiceImpl<Cust
         List<Map<String, Object>> beans = super.queryPageDataList(inputObject);
         iCrmCustomerService.setMationForMap(beans, "holderId", "holderMation");
         return beans;
+    }
+
+    @Override
+    public String netFreezeByFromId(String fromId) {
+        if (StrUtil.isBlank(fromId)) {
+            return "0";
+        }
+        QueryWrapper<CustomerCreditLog> wrapper = new QueryWrapper<>();
+        wrapper.eq(MybatisPlusUtil.toColumns(CustomerCreditLog::getFromId), fromId);
+        String net = "0";
+        for (CustomerCreditLog log : list(wrapper)) {
+            String changeAmount = StrUtil.blankToDefault(log.getChangeAmount(), "0");
+            if (CreditChangeType.FREEZE.getKey().equals(log.getChangeType())) {
+                net = CalculationUtil.add(net, changeAmount, IfsConstants.NUM_AFTER_DOT);
+            } else if (CreditChangeType.RELEASE.getKey().equals(log.getChangeType())) {
+                net = CalculationUtil.subtract(net, changeAmount, IfsConstants.NUM_AFTER_DOT);
+            }
+        }
+        if (CalculationUtil.compareTo(net, "0", IfsConstants.NUM_AFTER_DOT, java.math.RoundingMode.HALF_UP) < 0) {
+            return "0";
+        }
+        return net;
     }
 }

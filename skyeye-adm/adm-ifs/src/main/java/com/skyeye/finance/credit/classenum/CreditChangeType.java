@@ -10,7 +10,9 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public enum CreditChangeType implements SkyeyeEnumClass {
 
-    ADJUST(1, "额度调整", true, true);
+    ADJUST(1, "额度调整", true, true),
+    FREEZE(2, "预占", true, false),
+    RELEASE(3, "释放", true, false);
 
     private Integer key;
     private String value;

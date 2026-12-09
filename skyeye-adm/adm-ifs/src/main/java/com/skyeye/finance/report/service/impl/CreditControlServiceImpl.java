@@ -60,7 +60,23 @@ public class CreditControlServiceImpl implements CreditControlService {
         boolean strict = "1".equals(String.valueOf(params.getOrDefault("strict", "0")));
         Map<String, Object> result = new HashMap<>();
         result.put("customerId", customerId);
-        customerCreditService.applyCheck(customerId, arBalance, amount, strict, result);
+        String fromId = params.get("fromId") == null ? "" : params.get("fromId").toString();
+        customerCreditService.applyCheck(customerId, arBalance, amount, strict, fromId, result);
+        outputObject.setBean(result);
+    }
+
+    @Override
+    public void changeCustomerCreditFreeze(InputObject inputObject, OutputObject outputObject) {
+        Map<String, Object> params = inputObject.getParams();
+        String customerId = String.valueOf(params.get("customerId"));
+        String amount = params.get("amount") == null ? "0" : params.get("amount").toString();
+        boolean release = "1".equals(String.valueOf(params.get("release")));
+        String fromId = params.get("fromId") == null ? "" : params.get("fromId").toString();
+        String remark = params.get("remark") == null ? "" : params.get("remark").toString();
+        String freezeAmount = customerCreditService.changeFreeze(customerId, amount, release, fromId, remark);
+        Map<String, Object> result = new HashMap<>();
+        result.put("customerId", customerId);
+        result.put("freezeAmount", freezeAmount);
         outputObject.setBean(result);
     }
 

@@ -93,7 +93,11 @@ public class SalesOutLetServiceImpl extends SkyeyeErpOrderServiceImpl<SalesOutLe
         }
         Map<String, Object> params = new java.util.HashMap<>();
         params.put("customerId", entity.getHolderId());
-        params.put("amount", StrUtil.blankToDefault(entity.getTotalPrice(), "0"));
+        String amount = StrUtil.blankToDefault(entity.getTotalPrice(), "0");
+        if (entity.getFromTypeId() == SealOutLetFromType.SEAL_ORDER.getKey()) {
+            amount = "0";
+        }
+        params.put("amount", amount);
         params.put("strict", "1");
         try {
             ifsCreditControlService.checkCustomerCredit(params);
@@ -165,6 +169,7 @@ public class SalesOutLetServiceImpl extends SkyeyeErpOrderServiceImpl<SalesOutLe
             // 如果该销售订单的商品已经全部生成了销售出库单/销售退货单，那说明已经完成了销售订单的内容
             if (CollectionUtil.isEmpty(erpOrderItemList)) {
                 salesOrderService.editStateById(salesOrder.getId(), ErpOrderStateEnum.COMPLETED.getKey());
+                salesOrderService.releaseOrderCreditFreeze(salesOrder.getId());
             } else {
                 salesOrderService.editStateById(salesOrder.getId(), ErpOrderStateEnum.PARTIALLY_COMPLETED.getKey());
             }

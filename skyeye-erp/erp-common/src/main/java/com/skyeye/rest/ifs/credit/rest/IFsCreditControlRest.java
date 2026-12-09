@@ -12,4 +12,7 @@ public interface IFsCreditControlRest {
 
     @PostMapping("/checkCustomerCredit")
     String checkCustomerCredit(@RequestBody Map<String, Object> map);
+
+    @PostMapping("/changeCustomerCreditFreeze")
+    String changeCustomerCreditFreeze(@RequestBody Map<String, Object> map);
 }

@@ -121,7 +121,7 @@ public class SalesOrderServiceImpl extends SkyeyeErpOrderServiceImpl<SalesOrderD
     }
 
     /**
-     * 保存销售订单时校验客户未清应收。strict=1：有余额则拦截；IFS 不可用时不挡下单。
+     * 保存销售订单时校验客户信用。已有信用档案时，占用额度为未清应收、冻结金额和本单金额。IFS 不可用时不挡下单。
      */
     private void checkCustomerCredit(SalesOrder entity) {
         if (StrUtil.isBlank(entity.getHolderId())) {
@@ -130,6 +130,7 @@ public class SalesOrderServiceImpl extends SkyeyeErpOrderServiceImpl<SalesOrderD
         Map<String, Object> params = new java.util.HashMap<>();
         params.put("customerId", entity.getHolderId());
         params.put("amount", StrUtil.blankToDefault(entity.getTotalPrice(), "0"));
+        params.put("fromId", entity.getId());
         params.put("strict", "1");
         try {
             ifsCreditControlService.checkCustomerCredit(params);
@@ -268,6 +269,35 @@ public class SalesOrderServiceImpl extends SkyeyeErpOrderServiceImpl<SalesOrderD
             erpCommonService.editMaterialNormsDepotStock(MaterialNormsStockType.ALLOCATED_STOCK.getDefaultDepotId(), erpOrderItem.getMaterialId(),
                 erpOrderItem.getNormsId(), erpOrderItem.getOperNumber(), DepotPutOutType.PUT.getKey(), MaterialNormsStockType.ALLOCATED_STOCK.getKey());
         });
+        changeCreditFreeze(entity, false);
+    }
+
+    @Override
+    protected void invalidPostpose(SalesOrder entity) {
+        changeCreditFreeze(entity, true);
+    }
+
+    @Override
+    protected void revokePostpose(SalesOrder entity) {
+        changeCreditFreeze(entity, true);
+    }
+
+    @Override
+    public void releaseOrderCreditFreeze(String orderId) {
+        changeCreditFreeze(selectById(orderId), true);
+    }
+
+    private void changeCreditFreeze(SalesOrder order, boolean release) {
+        if (order == null || StrUtil.isBlank(order.getHolderId())) {
+            return;
+        }
+        Map<String, Object> params = new java.util.HashMap<>();
+        params.put("customerId", order.getHolderId());
+        params.put("amount", StrUtil.blankToDefault(order.getTotalPrice(), "0"));
+        params.put("release", release ? "1" : "0");
+        params.put("fromId", order.getId());
+        params.put("remark", release ? "释放销售订单信用预占" : "销售订单审批通过，预占信用额度");
+        ifsCreditControlService.changeCustomerCreditFreeze(params);
     }
 
     /**

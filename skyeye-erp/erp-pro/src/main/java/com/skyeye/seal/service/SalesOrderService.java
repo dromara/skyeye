@@ -50,4 +50,9 @@ public interface SalesOrderService extends SkyeyeErpOrderService<SalesOrder> {
      * @param purchaseState 采购状态 {@link com.skyeye.seal.classenum.SalesOrderPurchaseState}
      */
     void editPurchaseState(String id, Integer purchaseState);
+
+    /**
+     * 销售订单完成时释放该单预占的信用额度。
+     */
+    void releaseOrderCreditFreeze(String orderId);
 }
