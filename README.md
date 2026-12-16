@@ -80,9 +80,10 @@ SkyEye云 是面向**企业级智能制造行业**的`AI+`一站式`SaaS化`零�
 
 ## 📚  源码与商用版本
 > 开源仓库不包含所有代码，**全量业务源码需开通Skyeye会员获取**，会员源码支持：学习研究、毕业设计、企业商用二开。本项目支持本地私有部署。所有功能无使用限制。
-- 官方定价页：[全网特惠价目，价格全网最低，没有之一](http://ip.makerview.cn:30003/skyPortal/#/price)
-- 官方门户：http://ip.makerview.cn:30003/skyPortal
-- 功能清单：https://www.kdocs.cn/l/cbf2cgCLrUyz
+-  **官方定价页** ：[全网特惠价目，价格全网最低，没有之一](http://ip.makerview.cn:30003/skyPortal/#/price)
+-  **官方门户** ：http://ip.makerview.cn:30003/skyPortal
+-  **功能清单** ：https://www.kdocs.cn/l/cbf2cgCLrUyz
+-  **操作文档** ：https://gitee.com/dromara/skyeye/wikis/README
 
 ## 📚 官方文档&视频教程
 | 资源类型 | 访问地址 |
