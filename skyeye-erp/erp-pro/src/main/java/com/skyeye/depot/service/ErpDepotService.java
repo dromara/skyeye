@@ -26,4 +26,9 @@ public interface ErpDepotService extends SkyeyeBusinessService<Depot> {
     void queryStoreHouseListByCurrentUserId(InputObject inputObject, OutputObject outputObject);
 
     List<Depot> queryDepotListByChargePerson(String userId, String enabled);
+
+    /**
+     * 仓库工作台首页：本月出入库、近 7 天趋势、盘点完成率
+     */
+    void queryDepotWorkbenchOverview(InputObject inputObject, OutputObject outputObject);
 }

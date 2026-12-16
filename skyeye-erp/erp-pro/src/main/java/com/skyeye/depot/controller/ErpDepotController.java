@@ -79,4 +79,12 @@ public class ErpDepotController {
         erpDepotService.queryStoreHouseListByCurrentUserId(inputObject, outputObject);
     }
 
+    @ApiOperation(id = "queryDepotWorkbenchOverview", value = "仓库工作台首页概览（本月出入库/近7天趋势/盘点完成率）", method = "POST", allUse = "2")
+    @ApiImplicitParams({
+        @ApiImplicitParam(id = "depotId", name = "depotId", value = "仓库id", required = "required")})
+    @RequestMapping("/post/ErpDepotController/queryDepotWorkbenchOverview")
+    public void queryDepotWorkbenchOverview(InputObject inputObject, OutputObject outputObject) {
+        erpDepotService.queryDepotWorkbenchOverview(inputObject, outputObject);
+    }
+
 }

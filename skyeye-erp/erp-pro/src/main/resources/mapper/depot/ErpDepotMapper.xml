@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.skyeye.depot.dao.ErpDepotDao">
+
+	<!-- 本月按出入库类型汇总数量（审核通过） -->
+	<select id="queryMonthPutOutQty" resultType="java.util.Map">
+		SELECT
+			b.type AS type,
+			IFNULL(SUM(CAST(a.oper_number AS DECIMAL(18, 4))), 0) AS qty
+		FROM
+			erp_depotitem a
+			INNER JOIN erp_depothead b ON a.parent_id = b.id
+		<where>
+			a.depot_id = #{depotId}
+			AND b.state = #{passState}
+			AND b.type IN (#{putType}, #{outType})
+			AND DATE_FORMAT(b.oper_time, '%Y-%m') = DATE_FORMAT(NOW(), '%Y-%m')
+			<if test="tenantId != null and tenantId != ''">
+				AND a.tenant_id = #{tenantId}
+				AND b.tenant_id = #{tenantId}
+			</if>
+		</where>
+		GROUP BY b.type
+	</select>
+
+	<!-- 近 N 天按日+出入库类型汇总 -->
+	<select id="queryRecentPutOutTrend" resultType="java.util.Map">
+		SELECT
+			DATE_FORMAT(b.oper_time, '%Y-%m-%d') AS day,
+			b.type AS type,
+			IFNULL(SUM(CAST(a.oper_number AS DECIMAL(18, 4))), 0) AS qty
+		FROM
+			erp_depotitem a
+			INNER JOIN erp_depothead b ON a.parent_id = b.id
+		<where>
+			a.depot_id = #{depotId}
+			AND b.state = #{passState}
+			AND b.type IN (#{putType}, #{outType})
+			AND b.oper_time &gt;= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL #{days} - 1 DAY), '%Y-%m-%d')
+			AND b.oper_time &lt; DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL 1 DAY), '%Y-%m-%d')
+			<if test="tenantId != null and tenantId != ''">
+				AND a.tenant_id = #{tenantId}
+				AND b.tenant_id = #{tenantId}
+			</if>
+		</where>
+		GROUP BY DATE_FORMAT(b.oper_time, '%Y-%m-%d'), b.type
+		ORDER BY day ASC
+	</select>
+
+	<!-- 本月盘点子单据按状态计数 -->
+	<select id="queryMonthInventoryStateCount" resultType="java.util.Map">
+		SELECT
+			a.state AS state,
+			COUNT(1) AS cnt
+		FROM
+			erp_inventory_child a
+		<where>
+			a.depot_id = #{depotId}
+			AND DATE_FORMAT(a.plan_start_time, '%Y-%m') = DATE_FORMAT(NOW(), '%Y-%m')
+			<if test="tenantId != null and tenantId != ''">
+				AND a.tenant_id = #{tenantId}
+			</if>
+		</where>
+		GROUP BY a.state
+	</select>
+
+</mapper>
