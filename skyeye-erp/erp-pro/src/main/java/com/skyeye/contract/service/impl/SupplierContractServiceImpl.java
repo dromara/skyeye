@@ -20,6 +20,7 @@ import com.skyeye.common.enumeration.FlowableStateEnum;
 import com.skyeye.common.object.InputObject;
 import com.skyeye.common.object.OutputObject;
 import com.skyeye.common.util.CalculationUtil;
+import com.skyeye.common.util.DateUtil;
 import com.skyeye.common.util.MapUtil;
 import com.skyeye.common.util.mybatisplus.MybatisPlusUtil;
 import com.skyeye.constants.ErpConstants;
@@ -107,6 +108,23 @@ public class SupplierContractServiceImpl extends SkyeyeBusinessServiceImpl<Suppl
         if (StrUtil.isNotEmpty(commonPageInfo.getCustomParamsMapStr("projectId"))) {
             queryWrapper.eq(MybatisPlusUtil.toColumns(SupplierContract::getProjectId), commonPageInfo.getCustomParamsMapStr("projectId"));
         }
+        // 到期台账：expired=已过服务结束日；soon=未来 30 天内到期（含今天）
+        String expireFilter = commonPageInfo.getCustomParamsMapStr("expireFilter");
+        String endCol = MybatisPlusUtil.toColumns(SupplierContract::getServiceEndTime);
+        if (StrUtil.equals(expireFilter, "expired")) {
+            queryWrapper.isNotNull(endCol);
+            queryWrapper.ne(endCol, StrUtil.EMPTY);
+            queryWrapper.lt(endCol, DateUtil.getYmdTimeAndToString());
+        } else if (StrUtil.equals(expireFilter, "soon")) {
+            String today = DateUtil.getYmdTimeAndToString();
+            String soonEnd = DateUtil.formatDate2Str(
+                DateUtil.getAfDate(DateUtil.getPointTime(today, DateUtil.YYYY_MM_DD), 30, "d"),
+                DateUtil.YYYY_MM_DD);
+            queryWrapper.isNotNull(endCol);
+            queryWrapper.ne(endCol, StrUtil.EMPTY);
+            queryWrapper.ge(endCol, today);
+            queryWrapper.le(endCol, soonEnd);
+        }
         return queryWrapper;
     }
 
@@ -115,6 +133,27 @@ public class SupplierContractServiceImpl extends SkyeyeBusinessServiceImpl<Suppl
         List<Map<String, Object>> beans = super.queryPageDataList(inputObject);
         purchaseRequestService.setRequestMationByFromId(beans, "fromId", "fromMation");
         iProProjectService.setMationForMap(beans, "projectId", "projectMation");
+        String today = DateUtil.getYmdTimeAndToString();
+        String soonEnd = DateUtil.formatDate2Str(
+            DateUtil.getAfDate(DateUtil.getPointTime(today, DateUtil.YYYY_MM_DD), 30, "d"),
+            DateUtil.YYYY_MM_DD);
+        for (Map<String, Object> bean : beans) {
+            Object endObj = bean.get("serviceEndTime");
+            String endTime = endObj == null ? StrUtil.EMPTY : endObj.toString();
+            if (StrUtil.isBlank(endTime)) {
+                bean.put("expireHint", "");
+                continue;
+            }
+            // 服务结束日可能带时分，截取日期比较
+            String endDay = endTime.length() >= 10 ? endTime.substring(0, 10) : endTime;
+            if (endDay.compareTo(today) < 0) {
+                bean.put("expireHint", "expired");
+            } else if (endDay.compareTo(soonEnd) <= 0) {
+                bean.put("expireHint", "soon");
+            } else {
+                bean.put("expireHint", "normal");
+            }
+        }
         return beans;
     }
 

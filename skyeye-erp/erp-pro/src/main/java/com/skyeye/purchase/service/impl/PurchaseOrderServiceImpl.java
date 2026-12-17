@@ -92,6 +92,9 @@ public class PurchaseOrderServiceImpl extends SkyeyeErpOrderServiceImpl<Purchase
     @Autowired
     private IProProjectService iProProjectService;
 
+    @Autowired
+    private PurchasePriceHistoryService purchasePriceHistoryService;
+
     @Override
     public QueryWrapper<PurchaseOrder> getQueryWrapper(CommonPageInfo commonPageInfo) {
         QueryWrapper<PurchaseOrder> queryWrapper = super.getQueryWrapper(commonPageInfo);
@@ -464,6 +467,8 @@ public class PurchaseOrderServiceImpl extends SkyeyeErpOrderServiceImpl<Purchase
             erpCommonService.editMaterialNormsDepotStock(MaterialNormsStockType.IN_TRANSIT_STOCK.getDefaultDepotId(), erpOrderItem.getMaterialId(),
                 erpOrderItem.getNormsId(), erpOrderItem.getOperNumber(), DepotPutOutType.PUT.getKey(), MaterialNormsStockType.IN_TRANSIT_STOCK.getKey());
         });
+        // 审核通过沉淀历史成交价，供后续询价 / 取价参考
+        purchasePriceHistoryService.writeByPurchaseOrder(entity);
     }
 
     @Override
